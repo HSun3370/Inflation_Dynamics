@@ -66,9 +66,11 @@ def _criteria(llf: float, k: int, nobs: int) -> dict:
 def ols_rows(df: pd.DataFrame) -> list[dict]:
     """Gaussian OLS likelihoods; k counts the regression coefficients and the innovation variance."""
     nobs = len(df)
-    resid = (df["Inflation"] - df["SPF"]).to_numpy()
-    llf = -0.5 * nobs * (np.log(2 * np.pi) + np.log(np.mean(resid**2)) + 1)
-    rows = [dict(cls="OLS", model="Constant, Gaussian", **_criteria(llf, 1, nobs))]
+    rows = []
+    # Means without coefficients: Zero (residual = inflation) and the SPF-anchored Constant.
+    for label, resid in (("Zero", df["Inflation"].to_numpy()), ("Constant", (df["Inflation"] - df["SPF"]).to_numpy())):
+        llf = -0.5 * nobs * (np.log(2 * np.pi) + np.log(np.mean(resid**2)) + 1)
+        rows.append(dict(cls="OLS", model=f"{label}, Gaussian", **_criteria(llf, 1, nobs)))
     for label, (cols, _) in OLS_MODELS.items():
         fit = sm.OLS(df["Inflation"], sm.add_constant(df[cols])).fit()
         rows.append(dict(cls="OLS", model=f"{label}, Gaussian", **_criteria(fit.llf, len(cols) + 2, nobs)))
@@ -126,7 +128,7 @@ def bege_rows(suffix: str) -> list[dict]:
         for mean, grp in ok.groupby("mean_type"):
             r = grp.sort_values("loglik", ascending=False).iloc[0]
             k = int(round((r.AIC + 2 * r.loglik) / 2))
-            mean = "Constant" if str(mean).lower() == "constant" else mean
+            mean = {"constant": "Constant", "zero": "Zero"}.get(str(mean).lower(), mean)
             rows.append(dict(cls="BEGE", model=f"{title}, {mean}", llf=r.loglik, k=k, aic=r.AIC, bic=r.BIC))
     return rows
 

@@ -14,9 +14,17 @@ u_t=\sigma_t z_t,\qquad
 E_{t-1}(z_t)=0,\quad E_{t-1}(z_t^2)=1.
 $$
 
-Here $\hat{\pi}_t$ is expected inflation and $\sigma_t^2$ is the conditional variance; $\hat{\sigma}_t^2$ in the fitted equations denotes its value at the estimated parameters. Let $\delta=10^{-6}$ denote the numerical stationarity margin. The scale $\bar v$ is the mean squared residual at the initial mean estimate: OLS residuals for ARX models and $\pi_t-SPF_{t-1}$ in the time indexing used below for the Constant model.
+Here $\hat{\pi}_t$ is expected inflation and $\sigma_t^2$ is the conditional variance; $\hat{\sigma}_t^2$ in the fitted equations denotes its value at the estimated parameters. Let $\delta=10^{-6}$ denote the numerical stationarity margin. The scale $\bar v$ is the mean squared residual at the initial mean estimate: OLS residuals for ARX models, $\pi_t-SPF_{t-1}$ in the time indexing used below for the Constant model, and $\pi_t$ for the Zero model.
 
 ### Mean Equations
+
+**Zero (no conditional mean).**
+
+$$
+\hat{\pi}_{t+1}=0,\qquad u_{t+1}=\pi_{t+1}.
+$$
+
+**Constraints.** There are no mean coefficients; the volatility model describes inflation itself.
 
 **Constant (professional-forecast benchmark).**
 
@@ -155,11 +163,11 @@ $$
 
 $$
 \alpha_i,\gamma_i\in\mathbb R,\qquad
-0\leq\beta_k\leq q,\qquad
+0\leq\beta_k<1,\qquad
 \sum_{k=1}^{q}\beta_k<1-\delta.
 $$
 
-The logarithmic specification ensures positive variance. Magnitude and sign coefficients have no finite estimation bounds. The centering constant remains fixed at $\sqrt{2/\pi}$ for every innovation distribution.
+The logarithmic specification ensures positive variance. The bound $\beta_k<1$ follows from $\beta_k\geq0$ and the stationarity restriction. Magnitude and sign coefficients have no finite estimation bounds. The centering constant remains fixed at $\sqrt{2/\pi}$ for every innovation distribution.
 
 ### Innovation Distributions
 

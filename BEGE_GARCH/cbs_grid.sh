@@ -28,6 +28,11 @@ export PATH="${PYTHON_ENV_BIN}:\${PATH}"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
 echo "Python: \$(command -v python3) (\$(python3 --version 2>&1)), NSLOTS=\${NSLOTS:-unset}"
 EOF
+    # A BEGE seed job restricted to some mean processes (e.g. BEGE_MEAN_TYPES=zero) writes
+    # draw_<seed>_<means>.csv beside the full search's seed files; the collector merges both.
+    if [ -n "${BEGE_MEAN_TYPES:-}" ]; then
+        printf 'export BEGE_MEAN_TYPES=%q\n' "${BEGE_MEAN_TYPES}"
+    fi
 }
 
 # bege_results_dir SCRIPT_DIR FREQUENCY

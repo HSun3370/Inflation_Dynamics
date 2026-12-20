@@ -2,7 +2,7 @@
 # Regime-switching random-start search on the CBS Research Grid.
 #
 # Each specification's N_STARTS optimizer starts are split into blocks of BLOCK starts;
-# every block is one single-core job (17 specifications x 5 blocks = 85 jobs per
+# every block is one single-core job (19 specifications x 5 blocks = 95 jobs per
 # frequency at the defaults). A collector per frequency is held until that frequency's
 # jobs finish, then merges the blocks and writes results/ or results_monthly/.
 # Each start keeps its own seed, so the selected estimate does not depend on BLOCK.

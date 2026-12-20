@@ -1,8 +1,8 @@
 #!/bin/bash
 # GARCH-family random-start search on the CBS Research Grid.
 #
-# One single-core job per model combination (3 distributions x 6 mean processes x
-# 12 volatility specifications = 216 jobs per frequency), each running N_STARTS
+# One single-core job per model combination (3 distributions x 7 mean processes x
+# 12 volatility specifications = 252 jobs per frequency), each running N_STARTS
 # optimizer starts, plus one collector per frequency that is held until that
 # frequency's jobs finish and then writes results_garch_distributions*/.
 # Per-combination pickles, SGE logs and generated job scripts live on /scratch.

@@ -14,10 +14,14 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from BEGE_GARCH.BEGE_GARCH import BG_GARCH
-from BEGE_GARCH.bege_batch import data_frequency, effective_sample_path, expected_effective_nobs
+from BEGE_GARCH.bege_batch import (
+    data_frequency, effective_sample_path, estimator_mean_type, expected_effective_nobs,
+    restrict_specs, seed_output_name,
+)
 
 
 MEAN_PARAM_NAMES = {
+    "zero": [],
     "constant": [],
     "ARX(1,0)": ["c", "rho_1"],
     "ARX(1,1)": ["c", "rho_1", "phi_1"],
@@ -101,6 +105,12 @@ def build_model_specs(
         x_arx21 = df["SPF"].to_numpy(dtype=float)
 
     specs = [
+        # Zero conditional mean: inflation itself is the residual (added 2026-11-29).
+        {
+            "mean_type": "zero",
+            "Y": df["Inflation"].to_numpy(dtype=float),
+            "X": None,
+        },
         {
             "mean_type": "constant",
             "Y": df["SPF_shock"].to_numpy(dtype=float),
@@ -256,11 +266,11 @@ def run_seed(
         print(f"[WARN] Effective sample length is {len(df)} (expected {expected_nobs}).")
 
     _require_columns(df, ["Inflation", "SPF", "SPF_shock"], "BadGood BEGE runner")
-    specs = build_model_specs(
+    specs = restrict_specs(build_model_specs(
         df,
         include_arx22=include_arx22,
         mean_type_filter=mean_type_filter,
-    )
+    ))
     constant_initial_shapes = load_constant_bege_initial_shapes() if use_shape_initialization else {}
 
     total_starts = len(specs) * n_draws * n_starts
@@ -295,7 +305,7 @@ def run_seed(
                 result = BG_GARCH(
                     Y=spec["Y"],
                     X=spec["X"],
-                    mean_type=mean_type,
+                    mean_type=estimator_mean_type(mean_type),
                     n_starts=n_starts,
                     maxiter=maxiter,
                     tol=tol,
@@ -332,12 +342,12 @@ def run_seed(
                     row["recursion_init_n"] = float(shape_initial_values[1])
 
             all_rows.append(row)
-            out_file = raw_dir / f"draw_{seed:03d}.csv"
+            out_file = raw_dir / seed_output_name(seed)
             _save_seed_csv(all_rows, out_file)
 
         print(f"Finished mean_type={mean_type}.")
 
-    out_file = raw_dir / f"draw_{seed:03d}.csv"
+    out_file = raw_dir / seed_output_name(seed)
     _save_seed_csv(all_rows, out_file)
     print(f"Saved completed seed results to: {out_file}")
 
@@ -372,7 +382,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--mean-type",
-        choices=["all", "constant", "ARX(1,0)", "ARX(1,1)", "ARX(2,0)", "ARX(2,1)", "ARX(2,2)"],
+        choices=["all", "zero", "constant", "ARX(1,0)", "ARX(1,1)", "ARX(2,0)", "ARX(2,1)", "ARX(2,2)"],
         default="all",
         help="Estimate one mean specification. Default estimates all enabled mean processes.",
     )

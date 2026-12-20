@@ -1,4 +1,4 @@
-"""OLS estimates of the six mean processes at both frequencies.
+"""OLS estimates of the seven mean processes at both frequencies.
 
 Estimates every mean process by OLS on the current effective samples
 (DataSummary/Aggregate_CPI_inflation_{Quarterly,Monthly}.pkl) with HAC(12)
@@ -7,6 +7,7 @@ and refreshes the blocks of README.md between the `% BEGIN auto:` and
 `% END auto:` markers.
 
 Models (pi is CPI inflation, SPF the professional forecast, u the residual):
+  Zero     : pi_{t+1} = u_{t+1}                                        (no conditional mean)
   Constant : pi_{t+1} = SPF_t + u_{t+1}                                  (no estimated params)
   ARX(1,0) : pi_{t+1} = c + rho1*pi_t + u
   ARX(1,1) : pi_{t+1} = c + rho1*pi_t + phi1*SPF_t + u
@@ -59,7 +60,11 @@ def residual_moments(resid) -> dict:
 
 
 def constant_diagnostics(resid) -> dict:
-    """Gaussian likelihood with sigma^2 by MLE; sigma^2 is the only parameter (k = 1)."""
+    """Gaussian likelihood with sigma^2 by MLE; sigma^2 is the only parameter (k = 1).
+
+    Used for the two means without estimated coefficients: Zero (residual = pi) and the
+    SPF-anchored Constant (residual = pi - SPF).
+    """
     resid = np.asarray(resid, dtype=float)
     n = len(resid)
     llf = -0.5 * n * (np.log(2 * np.pi) + np.log(np.mean(resid**2)) + 1)
@@ -97,9 +102,13 @@ def estimate(frequency: str) -> tuple[pd.DataFrame, dict, str]:
     """Return the sample, per-model diagnostics, and the markdown model blocks."""
     df = pd.read_pickle(DATA_DIR / f"Aggregate_CPI_inflation_{frequency}.pkl")
     diags = {}
+    diags["Zero"] = constant_diagnostics(df["Inflation"].to_numpy())
     resid0 = (df["Inflation"] - df["SPF"]).to_numpy()
     diags["Constant"] = constant_diagnostics(resid0)
     blocks = [
+        "**Zero**:\n\n$$\n\\hat{\\pi}_{t+1} = 0\n$$\n\n"
+        "No conditional mean and no estimated coefficients. Residuals $u_{t+1} = \\pi_{t+1}$.\n\n"
+        + diagnostics_lines(diags["Zero"]),
         "**Constant**:\n\n$$\n\\hat{\\pi}_{t+1} = SPF_t\n$$\n\n"
         "No estimated coefficients. Residuals $u_{t+1} = \\pi_{t+1} - SPF_t$.\n\n"
         + diagnostics_lines(diags["Constant"])
@@ -137,7 +146,7 @@ def main() -> None:
         df, diags, blocks = estimate(frequency)
         window = f"{period_label(df.index[0])}--{period_label(df.index[-1])}, {len(df)} observations"
         intro = (
-            f"Estimation results of the six mean models on the {frequency.lower()} effective sample "
+            f"Estimation results of the seven mean models on the {frequency.lower()} effective sample "
             f"({window}) with HAC(12) standard errors in parentheses below each estimate. "
             "(The log-likelihood is computed under the Gaussian assumption.) "
             + preference_sentence(diags)
@@ -156,7 +165,7 @@ def main() -> None:
     text = replace_auto_block(
         text,
         "ols-monthly",
-        f"The same six mean models are also estimated on the monthly effective sample ({m_window}) "
+        f"The same seven mean models are also estimated on the monthly effective sample ({m_window}) "
         f"with HAC(12) standard errors; the estimates follow in the monthly OLS results. "
         + preference_sentence(m_diags) + "\n",
     )

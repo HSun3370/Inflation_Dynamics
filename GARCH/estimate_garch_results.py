@@ -134,6 +134,7 @@ DISTRIBUTION_LABEL = {
 DISTRIBUTION_ORDER = ["normal", "studentst", "mix_normal"]
 
 MEAN_LABEL = {
+    "Zero_mean": "Zero",
     "Constant_anchor": "Constant",
     "ARX_1_0": "ARX(1,0)",
     "ARX_1_1": "ARX(1,1)",
@@ -342,6 +343,15 @@ def load_quarterly_data(path: Path) -> pd.DataFrame:
 
 def build_mean_specs() -> list[MeanSpec]:
     return [
+        # Zero conditional mean: inflation itself is the residual, pi_{t+1} = u_{t+1}.
+        MeanSpec(
+            name="Zero_mean",
+            y_col="Inflation",
+            y_transform="identity",
+            mean="Zero",
+            lags=0,
+            x_cols=[],
+        ),
         MeanSpec(
             name="Constant_anchor",
             y_col="Inflation",
@@ -1288,81 +1298,70 @@ def _best_row(df: pd.DataFrame, criterion: str) -> pd.Series | None:
     return df.loc[df[criterion].idxmin()]
 
 
-def build_family_panel_table(
+# The SPF-only (anchored) mean has no estimated mean coefficients. It is strongly
+# rejected by the OLS mean regressions, so every selection is also reported with it
+# excluded from the candidates.
+ANCHORED_MEAN = "Constant_anchor"
+
+
+def _family_selection(
     summary_df: pd.DataFrame,
     criterion: str,
     exclude_means: Sequence[str] = (),
-    override_title: str | None = None,
-) -> str:
-    """Best model per distribution and volatility family by `criterion`.
-
-    `exclude_means` lists mean_spec names removed from the admissible pool before
-    selection; the red highlight then marks the minimum among the remaining models.
-    `override_title` replaces the default table title.
-    """
+) -> dict[tuple[str, str], pd.Series | None]:
+    """Best admissible model per (distribution, volatility family) by `criterion`."""
     pool = _candidate_pool(summary_df, criterion)
     if exclude_means:
         pool = pool[~pool["mean_spec"].isin(exclude_means)]
-    fams = ["GARCH", "GJR-GARCH", "EGARCH"]
-    best_rows: dict[tuple[str, str], pd.Series | None] = {}
-    values: list[float] = []
+    return {
+        (dist, fam): _best_row(
+            pool[(pool["distribution"] == dist) & (pool["vol_family"] == fam)], criterion
+        )
+        for dist in DISTRIBUTION_ORDER
+        for fam in VOL_FAMILIES
+    }
 
-    for dist in DISTRIBUTION_ORDER:
-        for fam in fams:
-            sub = pool[(pool["distribution"] == dist) & (pool["vol_family"] == fam)]
-            b = _best_row(sub, criterion)
-            best_rows[(dist, fam)] = b
-            if b is not None:
-                values.append(float(b[criterion]))
 
+def build_family_panel_table(
+    summary_df: pd.DataFrame,
+    criterion: str,
+    title: str,
+    exclude_means: Sequence[str] = (),
+) -> str:
+    """Best model per distribution and volatility family by `criterion`.
+
+    One row per distribution and family, with the log likelihood and both criteria.
+    `exclude_means` lists mean_spec names removed from the admissible pool before
+    selection; the red highlight marks the minimum of `criterion` among the rows.
+    """
+    best_rows = _family_selection(summary_df, criterion, exclude_means)
+    values = [float(b[criterion]) for b in best_rows.values() if b is not None]
     global_min = min(values) if values else np.nan
 
-    if criterion == "aic":
-        title = "**Table 2: Model selection by AIC: GARCH vs GJR vs EGARCH**"
-        c_g = "GARCH AIC"
-        c_gjr = "GJR AIC"
-        c_eg = "EGARCH AIC"
-    else:
-        title = "**Table 3: Model selection by BIC: GARCH vs GJR vs EGARCH**"
-        c_g = "GARCH BIC"
-        c_gjr = "GJR BIC"
-        c_eg = "EGARCH BIC"
+    def crit_fmt(row: pd.Series, name: str) -> str:
+        val = float(row[name])
+        txt = _format_value(val, 4)
+        if name == criterion and np.isfinite(global_min) and abs(val - global_min) <= 1e-10:
+            return f"<span style=\"color:red\">{txt}</span>"
+        return txt
 
-    lines: list[str] = []
-    lines.append(title if override_title is None else override_title)
-    lines.append("")
-    lines.append(
-        f"| Distribution | GARCH Mean | GARCH Vol | {c_g} | GJR Mean | GJR Vol | {c_gjr} | EGARCH Mean | EGARCH Vol | {c_eg} |"
-    )
-    lines.append("|---|---|---|---:|---|---|---:|---|---|---:|")
-
+    lines = [
+        title,
+        "",
+        "| Distribution | Family | Order | Mean | LogLik | AIC | BIC |",
+        "|---|---|---|---|---:|---:|---:|",
+    ]
     for dist in DISTRIBUTION_ORDER:
-        gar = best_rows[(dist, "GARCH")]
-        gjr = best_rows[(dist, "GJR-GARCH")]
-        ega = best_rows[(dist, "EGARCH")]
-
-        def crit_fmt(row: pd.Series | None) -> str:
+        for fam in VOL_FAMILIES:
+            row = best_rows[(dist, fam)]
             if row is None:
-                return "NA"
-            val = float(row[criterion])
-            txt = _format_value(val, 4)
-            if np.isfinite(global_min) and abs(val - global_min) <= 1e-10:
-                return f"<span style=\"color:red\">{txt}</span>"
-            return txt
-
-        gar_mean = _mean_label(gar) if gar is not None else "NA"
-        gar_vol = gar["vol_order"] if gar is not None else "NA"
-        gjr_mean = _mean_label(gjr) if gjr is not None else "NA"
-        gjr_vol = gjr["vol_order"] if gjr is not None else "NA"
-        ega_mean = _mean_label(ega) if ega is not None else "NA"
-        ega_vol = ega["vol_order"] if ega is not None else "NA"
-
-        lines.append(
-            "| "
-            + f"{DISTRIBUTION_LABEL[dist]} | {gar_mean} | {gar_vol} | {crit_fmt(gar)} | "
-            + f"{gjr_mean} | {gjr_vol} | {crit_fmt(gjr)} | "
-            + f"{ega_mean} | {ega_vol} | {crit_fmt(ega)} |"
-        )
+                lines.append(f"| {DISTRIBUTION_LABEL[dist]} | {fam} | NA | NA | NA | NA | NA |")
+                continue
+            lines.append(
+                f"| {DISTRIBUTION_LABEL[dist]} | {fam} | {row['vol_order']} | {_mean_label(row)} | "
+                f"{_format_value(float(row['loglikelihood']))} | {crit_fmt(row, 'aic')} | "
+                f"{crit_fmt(row, 'bic')} |"
+            )
     return "\n".join(lines)
 
 
@@ -1488,6 +1487,14 @@ def _model_params(best_row: pd.Series, param_df: pd.DataFrame) -> pd.DataFrame:
 
 def _mean_equation_markdown(best_row: pd.Series, psub: pd.DataFrame) -> str:
     m = best_row["mean_spec"]
+    if m == "Zero_mean":
+        return (
+            "$$\n"
+            "\\hat{\\pi}_{t+1} = 0\n"
+            "$$\n"
+            "\nNo mean-process coefficients are estimated: inflation itself is the residual, "
+            "$u_{t+1}=\\pi_{t+1}$."
+        )
     if m == "Constant_anchor":
         return (
             "$$\n"
@@ -1715,10 +1722,15 @@ def build_parameter_range_section(
     if len(eg):
         max_a = eg.loc[eg["parameter"].str.startswith("alpha["), "coef"].abs().max()
         max_g = eg.loc[eg["parameter"].str.startswith("gamma["), "coef"].abs().max()
+        draw = f"$[{EGARCH_ALPHA_DRAW[0]:g},{EGARCH_ALPHA_DRAW[1]:g}]$"
+        inside = max(max_a, max_g) <= min(abs(EGARCH_ALPHA_DRAW[0]), EGARCH_ALPHA_DRAW[1],
+                                          abs(EGARCH_GAMMA_DRAW[0]), EGARCH_GAMMA_DRAW[1])
         egarch_note = (
             f"the reported EGARCH estimates have $\\max|\\alpha_i|={max_a:.4f}$ and "
-            f"$\\max|\\gamma_j|={max_g:.4f}$, well inside the draw range "
-            f"$[{EGARCH_ALPHA_DRAW[0]:g},{EGARCH_ALPHA_DRAW[1]:g}]$."
+            f"$\\max|\\gamma_j|={max_g:.4f}$, "
+            + (f"inside the draw range {draw}." if inside else
+               f"outside the draw range {draw}; that range restricts only the starting values, "
+               "and the optimizer leaves these coefficients unbounded.")
         )
     else:
         egarch_note = "no EGARCH estimates are reported."
@@ -1749,7 +1761,7 @@ def build_parameter_range_section(
         "and AR roots below $1-10^{-6}$ in modulus), so `arch` uses every random start as drawn.",
         "",
         "$\\bar v$ denotes the mean squared residual at `arch`'s mean starting values (OLS "
-        f"residuals for ARX means, $\\pi_t-SPF_{{t-1}}$ for the Constant mean): {vbar}.",
+        f"residuals for ARX means, $\\pi_t-SPF_{{t-1}}$ for the Constant mean, and $\\pi_t$ for the Zero mean): {vbar}.",
         "",
         "| Parameter | `arch` bound / constraint | Random-start draw |",
         "|---|---|---|",
@@ -1776,7 +1788,7 @@ def build_parameter_range_section(
         "| $\\omega$ | $[\\ln\\bar v-\\ln10^4,\\ \\ln\\bar v+\\ln10^4]$ | uniform on the bound |",
         f"| $\\alpha_i$ | none | $U({a_lo:g},{a_hi:g})$ |",
         f"| $\\gamma_j$ | none | $U({g_lo:g},{g_hi:g})$ |",
-        "| $\\beta_k$ | $[0,q]$; $\\sum\\beta_k\\le1$ | uniform on $\\{\\beta\\ge0,\\ \\sum\\beta_k<1\\}$ |",
+        "| $\\beta_k$ | $[0,1]$; $\\sum\\beta_k\\le1$ | uniform on $\\{\\beta\\ge0,\\ \\sum\\beta_k<1\\}$ |",
         "| **Student's $t$** | | |",
         "| $\\nu$ | $[2.05,\\ 500]$ | log-uniform on the bound |",
         "| **Gaussian mixture** | | |",
@@ -1794,7 +1806,8 @@ def build_parameter_range_section(
         "- Compared with the stationarity conditions in the README, `arch`'s feasible set is the "
         "same for GARCH. For GJR-GARCH, `arch` also caps $\\alpha_i\\le1$, although stationarity "
         "alone allows $\\alpha_i<2$ when $\\gamma_i$ is small. For EGARCH, `arch` requires "
-        "$\\beta_k\\ge0$, under which $\\sum\\beta_k<1$ is the stationarity condition; $\\omega$ is "
+        "$\\beta_k\\ge0$, under which $\\sum\\beta_k<1$ is the stationarity condition and implies "
+        "$\\beta_k<1$; `arch`'s separate box bound $\\beta_k\\le q$ therefore never binds. $\\omega$ is "
         "also bounded. The mixture bounds come from this repository's `MixNormal` class. "
         f"$\\alpha_i$ and $\\gamma_j$ in EGARCH are unbounded in `arch`; {egarch_note}",
         "- Selection: for each combination the reported estimate has the highest log likelihood "
@@ -1878,32 +1891,46 @@ def build_markdown_report(
         "column."
     )
     lines.append("")
-    lines.append(build_family_panel_table(summary_df, "aic"))
-    lines.append("")
-    lines.append(build_family_panel_table(summary_df, "bic"))
-    lines.append("")
-    bic_pool = _candidate_pool(summary_df, "bic")
-    constant_selected = any(
-        best is not None and best["mean_spec"] == "Constant_anchor"
-        for best in (
-            _best_row(bic_pool[(bic_pool["distribution"] == dist) & (bic_pool["vol_family"] == fam)], "bic")
-            for dist in DISTRIBUTION_ORDER
-            for fam in VOL_FAMILIES
-        )
-    )
     lines.append(
-        "Table 4 repeats the BIC selection over the ARX mean processes only; "
-        "the Constant mean is excluded from the candidates."
-        + ("" if constant_selected else
-           " Because Table 3 selects no Constant-mean model, Table 4 coincides with Table 3.")
+        "The Constant mean uses the professional forecast as the conditional mean and estimates "
+        "no mean coefficients. The OLS regressions reject it, and its residuals remain "
+        "autocorrelated, so each selection is also reported with the Constant mean excluded from "
+        "the candidates. Each table gives, for every distribution and volatility family, the "
+        "selected order and mean process with its log likelihood, AIC, and BIC; the lowest value "
+        "of the selection criterion is shown in red."
     )
     lines.append("")
-    lines.append(build_family_panel_table(
-        summary_df, "bic", exclude_means=("Constant_anchor",),
-        override_title="**Table 4: Model selection by BIC, excluding the Constant mean: "
-                       "GARCH vs GJR vs EGARCH**",
-    ))
-    lines.append("")
+    table_number = 2
+    for criterion in ["aic", "bic"]:
+        name = criterion.upper()
+        lines.append(build_family_panel_table(
+            summary_df, criterion,
+            title=f"**Table {table_number}: Model selection by {name}: GARCH vs GJR vs EGARCH**",
+        ))
+        lines.append("")
+        table_number += 1
+        selected = _family_selection(summary_df, criterion)
+        n_constant = sum(b is not None and b["mean_spec"] == ANCHORED_MEAN for b in selected.values())
+        if n_constant == 0:
+            lines.append(
+                f"No model selected by {name} uses the Constant mean, so excluding it leaves "
+                f"the {name} selection unchanged."
+            )
+            lines.append("")
+            continue
+        lines.append(
+            f"{name} selects the Constant mean for {n_constant} of the {len(selected)} "
+            f"distribution and family pairs. The next table repeats the {name} selection with "
+            "the Constant mean excluded from the candidates."
+        )
+        lines.append("")
+        lines.append(build_family_panel_table(
+            summary_df, criterion, exclude_means=(ANCHORED_MEAN,),
+            title=f"**Table {table_number}: Model selection by {name}, excluding the Constant "
+                  "mean: GARCH vs GJR vs EGARCH**",
+        ))
+        lines.append("")
+        table_number += 1
     lines.append(build_all_model_results_table(summary_df))
     lines.append("")
 
@@ -1911,7 +1938,9 @@ def build_markdown_report(
     lines.append("")
     lines.append(
         "For each criterion and each volatility family, the selected model is the best "
-        "across mean-process choices, orders, and distributions using stable & successful fits."
+        "across mean-process choices, orders, and distributions using stable & successful fits. "
+        "Each criterion is followed by the selections with the Constant mean excluded, for the "
+        "families whose selected model changes."
     )
     lines.append(
         f"The main result tables contain {len(summary_df)} reported model combinations."
@@ -1919,19 +1948,48 @@ def build_markdown_report(
     lines.append("")
 
     for criterion in ["aic", "bic"]:
+        name = criterion.upper()
         pool = _candidate_pool(summary_df, criterion)
-        lines.append(f"### {criterion.upper()}")
+        best_all = {family: _best_row(pool[pool["vol_family"] == family], criterion)
+                    for family in VOL_FAMILIES}
+        lines.append(f"### {name}")
         lines.append("")
         for family in VOL_FAMILIES:
-            sub = pool[pool["vol_family"] == family]
-            best = _best_row(sub, criterion)
-            if best is None:
-                lines.append(f"#### {family}")
-                lines.append("No stable converged estimate was available after the restart search.")
-                lines.append("")
-                continue
             lines.append(f"#### {family}")
-            lines.append(_model_detail_markdown(best, param_df))
+            best = best_all[family]
+            if best is None:
+                lines.append("No stable converged estimate was available after the restart search.")
+            else:
+                lines.append(_model_detail_markdown(best, param_df))
+            lines.append("")
+        changed = [family for family in VOL_FAMILIES
+                   if best_all[family] is not None and best_all[family]["mean_spec"] == ANCHORED_MEAN]
+        lines.append(f"### {name}, excluding the Constant mean")
+        lines.append("")
+        if not changed:
+            lines.append(
+                f"None of the {name}-selected models above uses the Constant mean; excluding it "
+                "leaves them unchanged."
+            )
+            lines.append("")
+            continue
+        unchanged = [family for family in VOL_FAMILIES if family not in changed]
+        if unchanged:
+            lines.append(
+                f"The {name}-selected {' and '.join(unchanged)} "
+                f"model{'s' if len(unchanged) > 1 else ''} above "
+                f"{'do' if len(unchanged) > 1 else 'does'} not use the Constant mean and "
+                f"{'are' if len(unchanged) > 1 else 'is'} unchanged."
+            )
+            lines.append("")
+        ex_pool = pool[pool["mean_spec"] != ANCHORED_MEAN]
+        for family in changed:
+            lines.append(f"#### {family}")
+            best = _best_row(ex_pool[ex_pool["vol_family"] == family], criterion)
+            if best is None:
+                lines.append("No stable converged estimate with an ARX mean was available.")
+            else:
+                lines.append(_model_detail_markdown(best, param_df))
             lines.append("")
     lines.append("")
     return "\n".join(lines)
@@ -1954,6 +2012,7 @@ class ModelEntry:
 MEAN_ADDITION_ROUNDS = [
     ["Constant_anchor", "ARX_1_1", "ARX_2_1", "ARX_2_2"],
     ["ARX_1_0", "ARX_2_0"],
+    ["Zero_mean"],  # zero conditional mean, added 2026-11-29: M217--M252
 ]
 
 
@@ -2290,7 +2349,7 @@ def rebuild_report(data_path: Path, output_dir: Path) -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Estimate GARCH/GJR-GARCH/EGARCH with six mean processes and "
+            "Estimate GARCH/GJR-GARCH/EGARCH with seven mean processes and "
             "normal, studentst, and mix_normal distributions."
         )
     )

@@ -429,6 +429,30 @@
         "nobs": 230,
         "hac_lags": 12
       }
+    },
+    "R18": {
+      "model_label": "Zero_normal_r2_arN_spfN_nuN",
+      "reference": {
+        "coefficient_names": [],
+        "coefficients": [],
+        "standard_errors": [],
+        "sigma": 1.2854686955746442,
+        "sigma_standard_error": 0.1652333198439321,
+        "nobs": 230,
+        "hac_lags": 12
+      }
+    },
+    "R19": {
+      "model_label": "Zero_normal_r3_arN_spfN_nuN",
+      "reference": {
+        "coefficient_names": [],
+        "coefficients": [],
+        "standard_errors": [],
+        "sigma": 1.2854686955746442,
+        "sigma_standard_error": 0.1652333198439321,
+        "nobs": 230,
+        "hac_lags": 12
+      }
     }
   }
 }

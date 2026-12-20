@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Build the economics PDF and its online appendix from the canonical documents.
+"""Build the economics PDF from the canonical documents.
 
 Run: python3 scripts/build_report.py
 Requires the MyST and Typst CLIs on PATH. Estimation is never run.
 
-The PDF holds the data, specifications, methods and estimation results. The BEGE
-density evaluation is the online appendix, OnlineAppendix/BEGE_Density_Evaluation.md
-(GitHub-flavoured Markdown), which the PDF links to on GitHub. Source documentation
-and generated estimation reports remain unchanged.
+The PDF is self-contained: it holds the data, specifications, methods, estimation
+results, and appendices (Appendix A: GARCH-family results for every model combination;
+Appendix B: the BEGE density evaluation). It links to no repository files. Source
+documentation and generated estimation reports remain unchanged.
 """
 from pathlib import Path
 from datetime import date
@@ -24,12 +24,19 @@ ROOT = Path(__file__).resolve().parents[1]
 STAGE = ROOT / '_build' / 'report-source'
 PREAMBLE = '```{raw:typst}\n#set page(margin: auto)\n```\n\n'
 PREAMBLE_RE = re.compile(r'```\{raw:typst\}\n#set page\(margin: auto\)\n```\n*')
-GITHUB = re.search(r'^\s*github:\s*(\S+)', (ROOT / 'myst.yml').read_text(), re.M).group(1).rstrip('/')
-GITHUB_BLOB = GITHUB + '/blob/main/'
 GREY = '```{raw:typst}\n#set text(fill: rgb("#808080"))\n#show text: set text(fill: rgb("#808080"))\n```\n\n'
-APPENDIX_DIR = ROOT / 'OnlineAppendix'
+# Appendices follow the BEGE results. Appendix A (every GARCH-family combination) is
+# generated in the staging area; Appendix B is the BEGE density evaluation.
 DENSITY_SOURCE = 'BEGE_GARCH/BEGE_Density/BEGE_Density.md'
-DENSITY_APPENDIX = 'BEGE_Density_Evaluation.md'
+GARCH_APPENDIX = 'Appendix/GARCH_All_Model_Results.md'
+GARCH_ALL_RESULTS = {}  # frequency -> All Model Results table, filled while staging the GARCH reports
+# Appendix headings are lettered ("Appendix A", "A.1"); a set rule in an included Typst
+# file applies to that file only, so each appendix article starts with this block.
+APPENDIX_NUMBERING = (
+    '```{raw:typst}\n#pagebreak(weak: true)\n'
+    '#set heading(numbering: (..n) => if n.pos().len() == 1 { "Appendix " + numbering("A", ..n) } '
+    'else { numbering("A.1.a", ..n) })\n```\n\n'
+)
 # The BEGE-EGARCH specification is merged into the EGARCH subsection of the BEGE section.
 EGARCH_SPEC = 'BEGE_GARCH/BEGE_EGARCH/SPECIFICATION.md'
 # Typst layout for the report: sections run on without page breaks, paragraphs are
@@ -107,6 +114,10 @@ def report_text(name, text):
             'This computational notebook documents the data construction, model specifications, estimation workflows, and best-model reporting used to study U.S. quarterly inflation dynamics.',
             'This report studies U.S. inflation dynamics through conditional mean, volatility, and regime-switching models. It presents the data, econometric specifications, estimation methods, and empirical results, with quarterly estimates as the primary focus and monthly estimates as supplementary evidence.')
         text = text.replace('This notebook is organized', 'This report is organized')
+        text = replace_once(text, '\nThe following notation is used throughout:',
+            '\nAppendix A lists the log likelihood, AIC, and BIC of every GARCH-family model combination, '
+            'and Appendix B evaluates the BEGE density used in the likelihood.\n\n'
+            'The following notation is used throughout:')
     elif name == 'DataSummary/README.md':
         text = replace_section(text, '## Routine Data Update', '### Current Vintage')
         # The report states the data date once, in the Data Coverage list; vintage
@@ -157,11 +168,13 @@ def report_text(name, text):
         text = replace_section(text, 'The second check is needed', 'Standard errors are robust',
             'First-order checks screen out steep likelihood ridges that can otherwise be mistaken for maxima. Up to five local restarts are used before rejecting a candidate. The mixture variance-ratio restriction prevents near-degenerate components from generating spurious likelihood improvements. If no estimate passes all checks, the best converged first-order-valid estimate is reported with a qualification. Conditional-variance recursion uses the default initialization of the estimation method.\n\n')
         text = replace_section(text, 'The same estimation menu', None,
-            'The monthly analysis uses the same three volatility families, six mean processes, three innovation distributions, and 5,000 starting points per combination as the quarterly analysis. The effective sample is the monthly effective sample described in the Data Summary. All model restrictions and selection criteria are identical across frequencies.\n')
+            'The monthly analysis uses the same three volatility families, seven mean processes, three innovation distributions, and 5,000 starting points per combination as the quarterly analysis. The effective sample is the monthly effective sample described in the Data Summary. All model restrictions and selection criteria are identical across frequencies.\n')
         text = text.replace('## Estimation Initialization And Collection', '## Estimation and Inference')
         text = replace_once(text, "Standard errors are robust (sandwich) and are computed only for each combination's reported estimate.",
             "Standard errors are robust (sandwich) and are computed only for each combination's reported estimate. For estimates on parameter bounds or active constraints, the usual normal approximation may fail, so these standard errors require caution.")
     elif name == 'RegimeSwitching/README.md':
+        # MyST resolves a link to another article's implicit heading only as a label link.
+        text = replace_once(text, '](../MeanProcess/OLS_Results_Monthly.md#ols-results-monthly)', '](#ols-results-monthly)')
         text = replace_section(text, 'Only Normal specifications', '## Data Frequency and Running the Search',
             'The reported results use normal innovations.\n\n')
         text = replace_section(text, '## Data Frequency and Running the Search', None,
@@ -174,9 +187,14 @@ def report_text(name, text):
             'unconditional initial regime probabilities, variance-based regime labeling, multiple initial '
             'parameter vectors, and final-solution perturbation checks.\n\n')
         text = replace_section(text, 'At the row for $\\pi_{t+1}$, the forecast $SPF_t$ is stored in',
-            'The mean menu is Constant',
+            '**Estimated menu.**',
             'All lags and forecasts are observed inputs from the common effective sample; '
             'no additional observations are removed to construct regressors.\n\n')
+        # The menu states which parameters switch; its implementation history stays in the source notes.
+        text = replace_once(text, 'Constant fixes $\\mu_{t+1}(s)=SPF_t$ and Zero (added 2026-11-29) fixes',
+                            'Constant fixes $\\mu_{t+1}(s)=SPF_t$ and Zero fixes')
+        text = replace_once(text, '\nZero is listed last (R18 and R19), so the identifiers of the earlier\n'
+                            'specifications are unchanged.', '')
         text = replace_once(text, 'Following the identification convention in Section 4.1.2 of Bekaert et al.,\nI label', 'I label')
         text = replace_once(text, ' These are the\nmultiple-start and final-solution checks described in Appendix B of\nBekaert et al.', '')
         text = replace_once(text, 'Bekaert et al. do not specify the optimizer, number or distribution of\nstarts, EM initialization, perturbation size, or numerical return tolerance.\n'
@@ -198,19 +216,16 @@ def report_text(name, text):
             raise ValueError(f'{name}: citation of the paper remains in the report edition')
         text = text.replace('The CSV files and generated tables use zero-based labels',
                             'The tables use zero-based labels')
-        # Present definitions, filtering, and smoothing consecutively in the PDF.
-        # Retain the specification menu and implementation audit in the source notes.
-        text = replace_section(text, "In the code's observation-date convention",
-                               'All lags and forecasts are observed inputs')
-        text = replace_section(text, 'All lags and forecasts are observed inputs',
-                               '## Filtering and the Likelihood')
+        # Present the specification, likelihood, conditional moments (with the jump
+        # term), and smoothing consecutively in the PDF. The block-restriction table,
+        # the implementation check, the partial-switching odds, and the sample-averaged
+        # moment definitions stay in the source notes.
+        text = replace_section(text, '### Switching Selected Parameter Blocks',
+                               '### Regime Transitions')
         text = replace_section(text, 'In implementation the likelihood is evaluated',
-                               '### How Partial Switching Changes the Update')
-        moments_start = text.index('### How Partial Switching Changes the Update')
-        smoothing_start = text.index('## Smoothing Probability')
-        estimation_start = text.index('## Estimation with Shared Coefficients')
-        smoothing = text[smoothing_start:estimation_start]
-        text = text[:moments_start] + smoothing + text[estimation_start:]
+                               '## Conditional Mean and Variance')
+        text = replace_section(text, '### Unconditional Moments and the Observed-Sample Distribution',
+                               '## Smoothed Regime Probabilities')
         text = replace_section(text, 'An independent implementation of these equations',
                                '## Identification')
         text = text.replace('The existing implementation uses an expected-count transition update',
@@ -275,7 +290,7 @@ initial starts and assess local stability, not global maximization.
             '\n\nThe table below summarizes',
             'For each BEGE specification and mean process, I run the optimizer from 10,000 random '
             'starting points and save the best result of every 25 optimizations. Thus a report covering '
-            'six mean processes contains 2,400 saved results from 60,000 optimizations.')
+            'seven mean processes contains 2,800 saved results from 70,000 optimizations.')
         # The parameter table is printed without the log-shape cap row and without
         # its notes; the mean-start symbols are defined in the lead-in instead.
         text = replace_once(text, '| Log-shape cap | $\\ln p_t,\\ln n_t\\le50$ in BEGE-EGARCH | --- |\n', '')
@@ -292,7 +307,9 @@ initial starts and assess local stability, not global maximization.
             'the display precision are shown as ')
         text = replace_once(text, 'twice on the 2026-10-20 data vintage, once with', 'twice, once with')
         text = replace_once(text, 'documented in the BEGE Density section.',
-            f'documented in the [BEGE density evaluation]({GITHUB_BLOB}OnlineAppendix/{DENSITY_APPENDIX}) of the online appendix.')
+            'documented in [Appendix B](#appendix-bege-density).')
+        # The script and file names behind the cross-specification comparison stay in the README.
+        text = replace_section(text, 'The cross-specification comparison is produced by', '\n\n')
         text = text.replace('The by-mean best\nrows remain available in the CSV outputs linked from each report. ', '')
         text = text.replace('using the four-point\ncentered finite-difference method implemented by\n`statsmodels.tools.numdiff.approx_hess`.', 'using four-point centered finite differences.')
         text = text.replace('the collector uses an', 'inference uses an')
@@ -300,26 +317,24 @@ initial starts and assess local stability, not global maximization.
                                '### BEGE-EGARCH (extension)\n\n' + egarch_specification())
     if 'garch_family_best_models.md' in name:
         text = omit_archived_table_rows(text)
+        # Selection tables have one row per distribution and family; a selected archived
+        # pure-AR mean would silently drop a row, so require all nine rows.
+        for table in re.findall(r'^\| Distribution \| Family \| Order \|.*?(?=\n\n|\Z)', text, re.M | re.S):
+            if len(table.splitlines()) != 2 + 9:
+                raise ValueError(f'{name}: a GARCH selection table lost rows to the four-mean report scope')
         text = re.sub(r', data vintage \d{4}-\d{2}-\d{2}\)', ')', text)
-        # The table of every model combination is linked on GitHub instead of printed.
+        # The table of every model combination is printed in Appendix A.
         start, end = '## All Model Results', '## Best Models by Criterion and Volatility Family'
         section = text[text.index(start):text.index(end)]
         n_models = sum(1 for line in section.splitlines()
                        if line.startswith('| ') and not line.startswith('| Distribution |'))
         if n_models == 0:
             raise ValueError(f'{name}: no rows in the All Model Results table')
-        frequency = 'Monthly' if 'results_garch_distributions_monthly/' in name else 'Quarterly'
-        online_table = f'GARCH_Results_{frequency}.md'
-        APPENDIX_DIR.mkdir(exist_ok=True)
-        (APPENDIX_DIR / online_table).write_text(
-            '<!-- Generated by scripts/build_report.py; do not edit by hand. -->\n\n'
-            f'# GARCH Results ({frequency})\n\n'
-            'The four reported mean processes are Constant, ARX(1,1), ARX(2,1), and ARX(2,2). '
-            'Each combination uses 5,000 optimizer starts. Selection qualifications are given '
-            'in the main report.\n\n' + section)
+        frequency = 'monthly' if 'results_garch_distributions_monthly/' in name else 'quarterly'
+        GARCH_ALL_RESULTS[frequency] = section[len(start):].strip()
         text = replace_section(text, start, end,
-            f'{start}\n\nThe best log likelihood, AIC, and BIC of all {n_models} estimated model '
-            f'combinations are listed in the [online results table]({GITHUB_BLOB}OnlineAppendix/{online_table}).\n\n')
+            f'{start}\n\nThe log likelihood, AIC, and BIC of all {n_models} estimated model '
+            f'combinations are listed in [Appendix A](#appendix-garch-{frequency}).\n\n')
         if 'results_garch_distributions_monthly/' in name:
             equations = (
                 'The mean equations, volatility equations, innovation distributions, and '
@@ -339,7 +354,7 @@ initial starts and assess local stability, not global maximization.
             starts = ('Each model combination uses 5,000 starts. Start 1 is the default start of the estimation '
                       'package; starts 2--5,000 are random draws from the ranges in the random-start table of the '
                       'quarterly GARCH results. ' + vbar.replace('$\\bar v$ denotes', 'On the monthly sample, $\\bar v$,') )
-            starts = replace_once(starts, 'Constant mean):', 'Constant mean), is:') + ' Reported standard errors are robust.'
+            starts = replace_once(starts, 'Zero mean):', 'Zero mean), is:') + ' Reported standard errors are robust.'
         else:
             table = re.search(r'^\| Parameter \|.*?(?=\n\n)', ranges, re.M | re.S).group(0)
             table = replace_once(table, '| Parameter | `arch` bound / constraint | Random-start draw |',
@@ -360,46 +375,19 @@ initial starts and assess local stability, not global maximization.
         # The delta-method variance of gamma_i is standard; the report omits it (as in the GARCH section).
         text, n = re.subn(r'; its standard error uses the delta method on the same robust covariance matrix, \$[^$]+\$\.',
                           '.', text)
-        if n != 2:
-            raise ValueError(f'{name}: expected two GJR delta-method notes, found {n}')
+        # One note per GJR-GARCH detail block (AIC, BIC, and any Constant-excluded selection).
+        expected = text.count('#### GJR-GARCH\n')
+        if n != expected:
+            raise ValueError(f'{name}: expected {expected} GJR delta-method notes, found {n}')
         text = text.replace('For GJR-GARCH, `arch` estimates', 'For GJR-GARCH, the estimation uses')
         text = text.replace("`arch` estimates", 'The estimation uses')
     if re.fullmatch(r'BEGE_GARCH/([^/]+_BEGE|BEGE_EGARCH)/README(_monthly)?\.md', name):
-        text = re.sub(r'^Generated:.*\n', '', text, flags=re.M)
-        # Link the stored random-search results of this model and frequency on GitHub.
-        results = name.rsplit('/', 1)[0] + ('/results_monthly/' if name.endswith('_monthly.md') else '/results/')
-        url = lambda f: f'{GITHUB_BLOB}{results}{f}'
-        means = [('Constant', 'constant'), ('ARX(1,1)', 'ARX_1_1'),
-                 ('ARX(2,1)', 'ARX_2_1'), ('ARX(2,2)', 'ARX_2_2')]
-        missing = [f for f in ['all_estimations.csv', 'selection_diagnostics.csv', 'path_quantile_diagnostics.csv',
-                               'best_loglik_with_se.csv', *(f'by_mean/{m}.csv' for _, m in means)]
-                   if not (ROOT / results / f).exists()]
-        if missing:
-            raise ValueError(f'{name}: stored BEGE results missing: {missing}')
-        by_mean = ', '.join(f'[{label}]({url(f"by_mean/{m}.csv")})' for label, m in means)
-        text = replace_section(text, 'CSV outputs:', '## Selected Best Model',
-            'Stored results: '
-            f'[all saved results]({url("all_estimations.csv")}); by mean: {by_mean}; '
-            f'[selection checks]({url("selection_diagnostics.csv")}), '
-            f'[path quantiles]({url("path_quantile_diagnostics.csv")}), and '
-            f'[best estimate with standard errors]({url("best_loglik_with_se.csv")}).\n\n')
-        # The three count lines would otherwise run together as one paragraph.
-        text, n = re.subn(r'^Total estimations: `(\d+)`\n(Converged|Successful) estimations: `(\d+)`\n'
-                          r'Eligible estimations for best-model selection: `(\d+)`\n',
-                          lambda m: (f'Estimations: {int(m[1]):,} in total, {int(m[3]):,} {m[2].lower()}, '
-                                     f'{int(m[4]):,} eligible for best-model selection.\n'),
-                          text, flags=re.M)
-        if n != 1:
-            raise ValueError(f'{name}: expected one block of estimation counts')
-        # Seed and draw only identify the search job that found the estimate.
-        headers = re.findall(r'^\| Mean \| Seed \| Draw \| LogLik \| AIC \| BIC \|.*\n', text, re.M)
-        if len(headers) != 1:
-            raise ValueError(f'{name}: expected one best-model summary table')
-        a = text.index(headers[0])
-        b = text.find('\n\n', a)
-        b = len(text) if b < 0 else b
-        rows = [r.split('|') for r in text[a:b].split('\n')]
-        text = text[:a] + '\n'.join('|'.join(r[:2] + r[4:]) for r in rows) + text[b:]
+        # The report compares BEGE models by AIC and BIC (BEGE_GARCH/model_selection);
+        # the per-specification likelihood-best pages are not part of it.
+        raise ValueError(f'{name}: per-specification BEGE pages are not exported to the report')
+    if name == DENSITY_SOURCE:
+        text = replace_once(text, '# BEGE Density Evaluation',
+                            APPENDIX_NUMBERING + '(appendix-bege-density)=\n# BEGE Density Evaluation')
     if name in ('RegimeSwitching/results/regime_switching_best_model.md',
                 'RegimeSwitching/results_monthly/regime_switching_best_model.md'):
         text = replace_section(text, '## Unconditional and Sample-Averaged Moments',
@@ -426,81 +414,6 @@ initial starts and assess local stability, not global maximization.
     return scope_report_text(name, add_revision_notes(name, text))
 
 
-def to_gfm(text, source):
-    """Convert report Markdown (MyST) to GitHub-flavoured Markdown."""
-    lines = text.splitlines()
-    out = []
-    i = 0
-    while i < len(lines):
-        match = re.match(r'^(`{3,}|~{3,})\{([\w:-]+)\}\s*(.*)$', lines[i])
-        if not match:
-            out.append(lines[i]); i += 1; continue
-        fence, directive, arg = match.groups()
-        end = i + 1
-        while end < len(lines) and lines[end].strip() != fence:
-            end += 1
-        body = [line for line in lines[i + 1:end] if not re.match(r'^:[\w-]+:', line)]
-        i = end + 1
-        if directive.startswith('raw'):
-            continue  # PDF styling only
-        if directive == 'table':
-            out += ([f'**{arg}**', ''] if arg else []) + body
-        elif directive == 'figure':
-            caption = ' '.join(line.strip() for line in body if line.strip())
-            out += [f'![{caption}]({arg})', '', f'*{caption}*']
-        elif directive in ('note', 'important', 'warning', 'tip'):
-            out += [f'> **{arg or directive.title()}**', '>'] + [f'> {line}'.rstrip() for line in body]
-        else:
-            raise ValueError(f'{source}: no GitHub rendering for the {directive} directive')
-    text = '\n'.join(out) + '\n'
-    text = re.sub(r'^%.*\n', '', text, flags=re.M)  # MyST comments
-    # GitHub drops inline colour; the best value in a selection table is shown in bold.
-    text = re.sub(r'<span style="color:\s*red">(.*?)</span>', r'**\1**', text)
-    base = (ROOT / source).parent
-
-    def relink(match):
-        label, target = match.groups()
-        if re.match(r'(https?:|mailto:|#)', target):
-            return match.group(0)
-        path, _, fragment = target.partition('#')
-        rel = os.path.relpath(os.path.normpath(base / path), APPENDIX_DIR)
-        return f'{label}({rel}{"#" + fragment if fragment else ""})'
-
-    text = re.sub(r'(!?\[[^\]]*\])\(([^)\s]+)\)', relink, text)
-    text = re.sub(r'(?<=\w)--(?=\w)', '–', text)  # MyST's en dash, e.g. 1969Q2--2026Q3
-    # GitHub renders $$ display math reliably only as a block of its own.
-    lines, in_math = [], False
-    for line in text.split('\n'):
-        if line.strip() == '$$':
-            if not in_math and lines and lines[-1].strip():
-                lines.append('')
-            lines.append(line)
-            if in_math:
-                lines.append('')
-            in_math = not in_math
-        else:
-            lines.append(line)
-    text = '\n'.join(lines)
-    # Count lines of the BEGE reports would otherwise run together into one paragraph.
-    text = re.sub(r'^((?:Total|Successful|Converged|Eligible) estimations\b.*)$', r'- \1', text, flags=re.M)
-    return re.sub(r'\n{3,}', '\n\n', text).strip() + '\n'
-
-
-def write_appendix():
-    """Write the online appendix: the BEGE density evaluation, as GitHub-flavoured Markdown."""
-    APPENDIX_DIR.mkdir(exist_ok=True)
-    text = to_gfm(report_text(DENSITY_SOURCE, (ROOT / DENSITY_SOURCE).read_text()), DENSITY_SOURCE)
-    text = re.sub(r'^# .*\n', '', text, count=1, flags=re.M)
-    intro = (
-        '<!-- Generated by scripts/build_report.py from BEGE_GARCH/BEGE_Density/BEGE_Density.md; do not edit by hand. -->\n\n'
-        '# Online Appendix: BEGE Density Evaluation\n\n'
-        f'This online appendix to the report [*Inflation Dynamics*]({GITHUB_BLOB}Inflation-Dynamics.pdf) '
-        'documents the evaluation of the BEGE density used in likelihood estimation.\n\n'
-    )
-    (APPENDIX_DIR / DENSITY_APPENDIX).write_text(intro + text)
-    print('Wrote online appendix:', APPENDIX_DIR / DENSITY_APPENDIX, flush=True)
-
-
 def compact_layout(typ):
     """Lay out MyST's Typst export compactly; only the title page keeps the template's wide margin."""
     if '\n#pagebreak()\n' not in typ:
@@ -523,14 +436,47 @@ def compact_layout(typ):
         '\n\n#set page(margin: auto)\n#include "report-notation.typ"\n', 1)
 
 
+def sample_line(frequency):
+    """Effective-sample sentence from the record written by the data update routine."""
+    v = json.loads((ROOT / 'DataSummary' / 'data_vintage.json').read_text())[frequency]
+    label = lambda x: x if frequency == 'quarterly' else f'{x[:4]}M{int(x[5:])}'
+    return f'Effective sample: {label(v["start"])}--{label(v["end"])} ({v["nobs"]} observations).\n\n'
+
+
+def write_garch_appendix():
+    """Appendix A: log likelihood, AIC, and BIC of every GARCH-family combination."""
+    if set(GARCH_ALL_RESULTS) != {'quarterly', 'monthly'}:
+        raise ValueError('Both GARCH reports must be staged before Appendix A is written')
+    # Appendix A is the first appendix: restart the heading counter so it is lettered A.
+    numbering = APPENDIX_NUMBERING.replace('#pagebreak(weak: true)\n', '#pagebreak(weak: true)\n#counter(heading).update(0)\n')
+    text = (numbering +
+            '(appendix-garch)=\n# GARCH-Family Results for All Model Combinations\n\n'
+            'The tables list every estimated GARCH-family combination of innovation distribution, '
+            'mean process, and volatility process. Each row reports the estimate selected for that '
+            'combination from 5,000 starts, as described in the GARCH model-selection sections, '
+            'with its log likelihood, AIC, and BIC.\n\n'
+            '(appendix-garch-quarterly)=\n## Quarterly\n\n'
+            + sample_line('quarterly') + GARCH_ALL_RESULTS['quarterly'] + '\n\n'
+            '(appendix-garch-monthly)=\n## Monthly\n\n'
+            + GREY + sample_line('monthly') + GARCH_ALL_RESULTS['monthly'] + '\n')
+    text = scope_report_text(GARCH_APPENDIX, text)
+    target = STAGE / GARCH_APPENDIX
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+
+
 def prepare():
     write_checklist()
     if STAGE.exists():
         shutil.rmtree(STAGE)
     STAGE.mkdir(parents=True)
     config = (ROOT / 'myst.yml').read_text()
-    # The BEGE density evaluation is published as the online appendix instead.
-    config = replace_once(config, f'        - file: {DENSITY_SOURCE}\n', '')
+    articles = re.findall(r'^        - file: (.+?)\s*$', config, re.M)
+    if articles[-1] != DENSITY_SOURCE:
+        raise ValueError(f'The BEGE density evaluation ({DENSITY_SOURCE}) must be the last article; it is Appendix B.')
+    # Appendix A, generated below from the staged GARCH reports, precedes Appendix B.
+    config = replace_once(config, f'        - file: {DENSITY_SOURCE}\n',
+                          f'        - file: {GARCH_APPENDIX}\n        - file: {DENSITY_SOURCE}\n')
     # The BEGE-EGARCH specification appears inside the BEGE section instead.
     config = replace_once(config, f'        - file: {EGARCH_SPEC}\n', '')
     # Export Typst source, which main() lays out before compiling the PDF.
@@ -545,7 +491,8 @@ def prepare():
         report_date = date.fromisoformat(report_date).isoformat()
         config = config.replace('date: null', f'date: "{report_date}"')
     (STAGE / 'myst.yml').write_text(config)
-    articles = re.findall(r'^        - file: (.+?)\s*$', config, re.M)
+    articles.remove(EGARCH_SPEC)
+    GARCH_ALL_RESULTS.clear()
     for name in articles:
         source = ROOT / name
         text = source.read_text()
@@ -554,6 +501,7 @@ def prepare():
         target = STAGE / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(report_text(name, text))
+    write_garch_appendix()
     # Mirror image paths so figure references and relative cross-references survive.
     for directory, dirs, files in os.walk(ROOT):
         dirs[:] = [d for d in dirs if d not in {'.git', '_build', '.venv', 'venv', '.claude', '.agents', '__pycache__'}]
@@ -583,14 +531,14 @@ def fix_links(typ):
 
 
 def main():
-    write_appendix()
     prepare()
     subprocess.run(['myst', 'build', '--typst'], cwd=STAGE, check=True)
     for part in (STAGE / 'exports').glob('*.typ'):
         text = fix_links(part.read_text())
         # Standalone bold instructions and table captions should introduce
         # content on the same page, including the filtering/smoothing steps.
-        text = re.sub(r'^\*[^*\n]+\*$',
+        # A caption may end in a footnote (the revision responses), which stays attached.
+        text = re.sub(r'^\*[^*\n]+\*(#footnote\[.*\])?$',
             lambda m: '#block(sticky: true)[' + m[0] + ']', text, flags=re.M)
         if part.name == 'lapreprint.typ':
             # The template's final counter can be stale when the long document

@@ -14,12 +14,13 @@ Every specification is estimated on the quarterly sample (1969Q2--2026Q3, 230
 observations) and, as supplementary evidence, on the monthly sample
 (1969M2--2026M9, 692 observations), both from the 2026-10-20 data vintage. The
 specifications, parameter bounds, random search, and selection rules are
-identical across the two frequencies. The report presents the quarterly best models first, followed by the monthly best models.
+identical across the two frequencies. The report compares all specifications and mean processes by AIC and BIC, first on the quarterly sample and then on the monthly sample.
 
 ## Mean Processes
 
-The BEGE exercises estimate all six mean processes:
+The BEGE exercises estimate all seven mean processes:
 
+- **Zero**: $\pi_{t+1} = u_{t+1}$ (no conditional mean; added 2026-11-29).
 - **Constant**: $\pi_{t+1} = SPF_t + u_{t+1}$.
 - **ARX(1,0)**: $\pi_{t+1} = c + \rho_1 \pi_t + u_{t+1}$.
 - **ARX(1,1)**: $\pi_{t+1} = c + \rho_1 \pi_t + \phi_1 SPF_t + u_{t+1}$.
@@ -33,7 +34,7 @@ those of the volatility parameters in the
 Starts.
 
 Best-model collection also imposes mean-process stationarity before a BEGE
-estimate is eligible for reporting. For ARX(1,0) and ARX(1,1), this requires
+estimate is eligible for reporting. Zero and Constant have no inflation lags, so the check does not apply. For ARX(1,0) and ARX(1,1), this requires
 $|\rho_1|<1$. For ARX(2,0), ARX(2,1) and ARX(2,2), the stationarity condition is the
 usual AR(2) polynomial restriction:
 
@@ -254,7 +255,7 @@ rules) are inherited unchanged.
 ## Estimation and Random Starts
 
 For each BEGE specification and mean process, I randomly sample 10,000
-starting points and run the optimizer from each of them: 10 independent jobs, each with 40 draws and 25 optimizer starts per draw. Each draw saves its best result. Thus a report covering six mean processes contains 2,400 saved draw winners from 60,000 optimizer starts.
+starting points and run the optimizer from each of them: 10 independent jobs, each with 40 draws and 25 optimizer starts per draw. Each draw saves its best result. Thus a report covering seven mean processes contains 2,800 saved draw winners from 70,000 optimizer starts. The Zero mean was added after the six-mean search and estimated by the same seed jobs restricted to it (`BEGE_MEAN_TYPES=zero`, raw files `draw_<seed>_zero.csv` beside `draw_<seed>.csv`); each job draws the same starting points it would draw in a full search, and the collector merges both files.
 
 The table below summarizes every BEGE specification. The second column gives
 the parameter bounds and restrictions, and the third column gives the
@@ -324,21 +325,30 @@ saddlepoint approximation when the closed form becomes numerically fragile.
 
 ## Selection And Reporting
 
-For each BEGE specification, the reported best-model page contains only the
-likelihood-best admissible estimate across mean processes. The by-mean best
-rows remain available in the CSV outputs linked from each report. Selection
-requires successful optimizer convergence, mean-process stationarity, and the
-documented parameter and stability constraints.
+For each BEGE specification and mean process, the best admissible estimate is
+the highest log likelihood among the saved results that pass the selection
+checks: successful optimizer convergence, mean-process stationarity, and the
+documented parameter and stability constraints. Because the richer mean
+processes nest the simpler ones, ranking these estimates by likelihood alone
+favors the richest mean. The specifications and mean processes are therefore
+compared by AIC and BIC. The BEGE model-selection results tabulate the log
+likelihood, AIC, and BIC of every specification and mean process, and report
+the AIC- and BIC-selected models, both over all mean processes and with the
+Constant mean excluded. The Constant mean estimates no mean coefficients and
+is rejected by the OLS regressions, so the selection without it is reported
+alongside.
 
+The cross-specification comparison is produced by `model_selection/select_bege_models.py` (`model_selection/README.md` and `README_monthly.md`, with CSV outputs in `model_selection/results/` and `results_monthly/`). Each specification's collector still writes its likelihood-best admissible estimate across mean processes to `results/best_model.md` and the specification README, with the by-mean best rows in the CSV outputs; the report does not print these per-specification pages.
 
-Each report gives empirical 5%, median, and 95% quantiles for $p_t$, $n_t$, $\sigma_t^2$, $\kappa_{3,t}$, and $\kappa_{4,t}$, as defined above.
-
-The best-model summary table also reports the number of observations $N$
-and the sample period of the effective sample.
+Each selected model is reported with its parameter estimates and standard
+errors, and with empirical 5%, median, and 95% quantiles for $p_t$, $n_t$,
+$\sigma_t^2$, $\kappa_{3,t}$, and $\kappa_{4,t}$, as defined above. Its
+summary table also reports the number of observations $N$ and the sample
+period of the effective sample.
 
 ## Standard Errors
 
-I compute standard errors for the reported best estimate. For each
+I compute standard errors for the reported estimates only. For each
 observation, I approximate the score---the first derivative of that
 observation's log likelihood with respect to the parameters---using centered
 finite differences. I approximate the Hessian---the matrix of second

@@ -198,3 +198,16 @@ Constant_normal_r3_arN_spfN_nuN,Constant,Normal,3,p[1->0],p[1->0],transition_pro
 Constant_normal_r3_arN_spfN_nuN,Constant,Normal,3,p[1->1],p[1->1],transition_probability,0.9169819577359184
 Constant_normal_r3_arN_spfN_nuN,Constant,Normal,3,p[2->0],p[2->0],transition_probability,2.6300054835909802e-31
 Constant_normal_r3_arN_spfN_nuN,Constant,Normal,3,p[2->1],p[2->1],transition_probability,0.143649436698444
+Zero_normal_r2_arN_spfN_nuN,Zero,Normal,2,sigma2[0],sigma2[0],distribution,0.6922378438624708
+Zero_normal_r2_arN_spfN_nuN,Zero,Normal,2,sigma2[1],sigma2[1],distribution,4.258914623125009
+Zero_normal_r2_arN_spfN_nuN,Zero,Normal,2,p[0->0],p[0->0],transition_probability,0.977358661010898
+Zero_normal_r2_arN_spfN_nuN,Zero,Normal,2,p[1->0],p[1->0],transition_probability,0.06065833448625835
+Zero_normal_r3_arN_spfN_nuN,Zero,Normal,3,sigma2[0],sigma2[0],distribution,0.44244621113380433
+Zero_normal_r3_arN_spfN_nuN,Zero,Normal,3,sigma2[1],sigma2[1],distribution,1.3784623722154483
+Zero_normal_r3_arN_spfN_nuN,Zero,Normal,3,sigma2[2],sigma2[2],distribution,5.1337396787100396
+Zero_normal_r3_arN_spfN_nuN,Zero,Normal,3,p[0->0],p[0->0],transition_probability,0.9658216715866905
+Zero_normal_r3_arN_spfN_nuN,Zero,Normal,3,p[0->1],p[0->1],transition_probability,0.03417832841341165
+Zero_normal_r3_arN_spfN_nuN,Zero,Normal,3,p[1->0],p[1->0],transition_probability,0.029204295108955565
+Zero_normal_r3_arN_spfN_nuN,Zero,Normal,3,p[1->1],p[1->1],transition_probability,0.9582793326355669
+Zero_normal_r3_arN_spfN_nuN,Zero,Normal,3,p[2->0],p[2->0],transition_probability,3.045834570095193e-213
+Zero_normal_r3_arN_spfN_nuN,Zero,Normal,3,p[2->1],p[2->1],transition_probability,0.0345026628599522

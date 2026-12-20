@@ -2,31 +2,6 @@
 import re
 
 
-def compact_selection_tables(text):
-    """Turn the wide, three-family GARCH panels into five-column tables.
-
-    Family and Order are adjacent because together they name the volatility
-    specification; the mean process follows.
-    """
-    pattern = r'^\| Distribution \| GARCH Mean \|.*?(?=\n\n)'
-
-    def reshape(match):
-        rows = [line.strip().strip('|').split('|') for line in match[0].splitlines()]
-        rows = [[cell.strip() for cell in row] for row in rows]
-        assert all(len(row) == 10 for row in rows)
-        criterion = rows[0][3].split()[-1]
-        result = [f'| Distribution | Family | Order | Mean | {criterion} |',
-                  '|---|---|---|---|---:|']
-        for row in rows[2:]:
-            for i, family in enumerate(('GARCH', 'GJR-GARCH', 'EGARCH')):
-                mean, order, value = row[1 + 3*i:4 + 3*i]
-                result.append('| ' + ' | '.join(
-                    [row[0], family, order, mean, value]) + ' |')
-        return '\n'.join(result)
-
-    return re.sub(pattern, reshape, text, flags=re.M | re.S)
-
-
 def wrap_fitted_equations(text):
     """Wrap the long fitted GJR and ARX equations at a term boundary."""
     def wrap(match):
@@ -75,8 +50,8 @@ def polish(name, text):
         # Monthly estimates immediately follow in their own article.
         text = re.sub(r'## Monthly Results\n.*', '', text, flags=re.S)
     if name == 'BEGE_GARCH/README.md':
-        text, n = re.subn(r'The BEGE exercises estimate all six mean processes:\n.*?(?=The bounds and starting-value draws of the mean parameters)',
-            'Each BEGE volatility specification is paired with the six mean processes defined in '
+        text, n = re.subn(r'The BEGE exercises estimate all seven mean processes:\n.*?(?=The bounds and starting-value draws of the mean parameters)',
+            'Each BEGE volatility specification is paired with the seven mean processes defined in '
             'Mean Process Specification. Mean and volatility parameters are estimated jointly.\n\n',
             text, flags=re.S)
         if n != 1:
@@ -84,12 +59,8 @@ def polish(name, text):
     if 'garch_family_best_models.md' in name:
         frequency = 'Monthly' if 'monthly/' in name else 'Quarterly'
         text = text.replace('# Model Selection Report', f'# GARCH Model Selection ({frequency})')
-        text = compact_selection_tables(text)
-        text = re.sub(r'\*\*Table [1-4]: ', '**', text)
+        text = re.sub(r'\*\*Table \d+: ', '**', text)
         text = text.replace('third column of Table 1', 'third column of the parameter-bounds table below')
-        text = text.replace('Table 4 repeats the BIC selection', 'The next table repeats the BIC selection')
-        text = text.replace('Because Table 3 selects no Constant-mean model, Table 4 coincides with Table 3.',
-                            'Because the BIC table above selects no Constant-mean model, the two tables coincide.')
         # Table numbers are dropped in the report, so no numbered reference may remain.
         leftover = re.findall(r'\bTables? \d', text)
         if leftover:
@@ -107,10 +78,7 @@ def polish(name, text):
     if name.endswith('regime_switching_best_model.md'):
         frequency = 'Monthly' if 'results_monthly/' in name else 'Quarterly'
         text = text.replace('# Best Regime-Switching Model', f'# Best Regime-Switching Model ({frequency})')
-    if re.fullmatch(r'BEGE_GARCH/([^/]+_BEGE|BEGE_EGARCH)/README(_monthly)?\.md', name):
-        text = re.sub(r'^This report shows only .*?\n\n', '', text, flags=re.M)
-        text = re.sub(r'^Best admissible (?:model|estimate) ranked by .*?\n\n', '', text, flags=re.M)
-        text = text.replace('Estimations:', 'Saved results:')
+    if re.fullmatch(r'BEGE_GARCH/model_selection/README(_monthly)?\.md', name):
         text = text.replace('Empirical path quantiles:', 'Empirical path quantiles (definitions in Residual Dynamics):')
     # Keep short lead-ins with the equation or table they introduce.
     labels = (r'Mean process:|BEGE volatility process:|Volatility process:|'

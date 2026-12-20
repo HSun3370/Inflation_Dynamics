@@ -9,10 +9,10 @@
 
 # BEGE-EGARCH Best Model Summary (Monthly)
 
-Generated: `2026-11-12T14:28:45`
-Total estimations: `2400`
-Converged estimations: `2400`
-Eligible estimations for best-model selection: `2400`
+Generated: `2026-11-29T15:48:41`
+Total estimations: `2800`
+Converged estimations: `2800`
+Eligible estimations for best-model selection: `2800`
 
 This report shows only the single likelihood-best admissible estimate. Standard errors are computed at the reporting stage and reported in the parameter table.
 
@@ -22,6 +22,7 @@ CSV outputs:
 - [best model with SE](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/BEGE_EGARCH/results_monthly/best_loglik_with_se.csv)
 - [selection diagnostics](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/BEGE_EGARCH/results_monthly/selection_diagnostics.csv)
 - [path quantiles](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/BEGE_EGARCH/results_monthly/path_quantile_diagnostics.csv)
+- [zero cleaned rows](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/BEGE_EGARCH/results_monthly/by_mean/zero.csv)
 - [constant cleaned rows](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/BEGE_EGARCH/results_monthly/by_mean/constant.csv)
 - [ARX(1,0) cleaned rows](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/BEGE_EGARCH/results_monthly/by_mean/ARX_1_0.csv)
 - [ARX(1,1) cleaned rows](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/BEGE_EGARCH/results_monthly/by_mean/ARX_1_1.csv)

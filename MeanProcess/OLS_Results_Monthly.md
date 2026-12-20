@@ -9,7 +9,19 @@
 
 # OLS Results (Monthly)
 
-Estimation results of the six mean models on the monthly effective sample (1969M2--2026M9, 692 observations) with HAC(12) standard errors in parentheses below each estimate. (The log-likelihood is computed under the Gaussian assumption.) ARX(1,1) has the lowest AIC and BIC.
+Estimation results of the seven mean models on the monthly effective sample (1969M2--2026M9, 692 observations) with HAC(12) standard errors in parentheses below each estimate. (The log-likelihood is computed under the Gaussian assumption.) ARX(1,1) has the lowest AIC and BIC.
+
+**Zero**:
+
+$$
+\hat{\pi}_{t+1} = 0
+$$
+
+No conditional mean and no estimated coefficients. Residuals $u_{t+1} = \pi_{t+1}$.
+
+- Log-likelihood: **-443.737**
+- AIC: **889.474**, BIC: **894.013**
+- Residual skewness: **0.166**, excess kurtosis: **4.141**
 
 **Constant**:
 

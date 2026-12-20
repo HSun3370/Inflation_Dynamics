@@ -19,7 +19,7 @@ Reviewed on 2026-11-14. Q1–Q11 refer to Questions/Remarks; B1–B5 refer to Bi
 | Q9 | EWMA initialization and explosive variance paths | Investigated; envelope removed by prior decision | The suggested tighter envelope and full joint-process stationarity proof are not supplied. |
 | Q10 | BEGE jobs, starts, and computational screening | Start hierarchy clarified; screening not implemented | No likelihood-screening benchmark or screened-versus-random search comparison. |
 | Q11 | Full BEGE fit and proposed shape restrictions | Restricted-model results withdrawn from PDF at user request | Correct and validate numerical standard errors before reconsidering these results; archived Full BEGE search reconciliation remains outstanding. |
-| B1 | BIC excluding the SPF-only mean | Comparison added in this revision | Whether to exclude the anchored mean from the final model menu remains a project decision. |
+| B1 | Model selection excluding the SPF-only mean | Comparison added for all volatility models | The Constant mean stays in the estimation menu as a benchmark; whether to drop it from the final menu remains a project decision. |
 | B2 | Add BEGE-EGARCH | Completed | None for adding and estimating this extension. |
 | B3 | Extend the data beyond 2022 | Completed beyond the requested endpoint | None for the data extension; the density accuracy benchmark intentionally retains its older sample. |
 | B4 | Monthly estimation and SPF timing | Monthly estimates completed; convention differs | Literal division by three and a preceding-quarter SPF regressor for every month have not been estimated as alternatives. |
@@ -31,9 +31,9 @@ Reviewed on 2026-11-14. Q1–Q11 refer to Questions/Remarks; B1–B5 refer to Bi
 
 ### Q1: BEGE density evaluation and technical paper
 
-The online appendix compares accuracy and speed against numerical integration and documents the stabilized evaluator. Those benchmarks use the older 215-observation sample and are separate from the updated estimation results. The proposed joint technical article and coordinated website release remain future work; the appendix is not that completed publication.
+Appendix B of the report compares accuracy and speed against numerical integration and documents the stabilized evaluator. Those benchmarks use the older 215-observation sample and are separate from the updated estimation results. The proposed joint technical article and coordinated website release remain future work; the appendix is not that completed publication.
 
-**Evidence:** [BEGE_GARCH/BEGE_Density/BEGE_Density.md](../BEGE_GARCH/BEGE_Density/BEGE_Density.md); [OnlineAppendix/BEGE_Density_Evaluation.md](../OnlineAppendix/BEGE_Density_Evaluation.md).
+**Evidence:** [BEGE_GARCH/BEGE_Density/BEGE_Density.md](../BEGE_GARCH/BEGE_Density/BEGE_Density.md).
 
 
 ### Q2: GARCH search size and parameter ranges
@@ -59,14 +59,14 @@ Both positive-shock loadings $\alpha_i$ and negative-shock loadings $\gamma_i$ n
 
 ### Q5: Regime counts, parameter spaces, and preliminary search
 
-Both $K=2$ and $K=3$ are estimated: 17 specifications at each frequency. All switch innovation variance; two-regime ARX models allow all mean coefficients, the intercept/AR block alone, or no mean coefficients to switch; three-regime ARX models use the latter two cases. Constant contributes a variance-only model at each $K$. The table gives the bounds and OLS-based draws. Each of 5,000 starts receives EM initialization and joint MLE, followed by verification of the selected solution. The suggested likelihood-only screening of, for example, 10,000 draws to retain the best 50 has not been implemented in either regime switching or GARCH.
+Both $K=2$ and $K=3$ are estimated: 19 specifications at each frequency. All switch innovation variance; two-regime ARX models allow all mean coefficients, the intercept/AR block alone, or no mean coefficients to switch; three-regime ARX models use the latter two cases. Constant and the zero mean each contribute a variance-only model at each $K$. The table gives the bounds and OLS-based draws. Each of 5,000 starts receives EM initialization and joint MLE, followed by verification of the selected solution. The suggested likelihood-only screening of, for example, 10,000 draws to retain the best 50 has not been implemented in either regime switching or GARCH.
 
 **Evidence:** [RegimeSwitching/README.md](../RegimeSwitching/README.md); [RegimeSwitching/estimate_regime_switching_models.py](../RegimeSwitching/estimate_regime_switching_models.py); [RegimeSwitching/ols_initialization.py](../RegimeSwitching/ols_initialization.py); [RegimeSwitching/results/regime_switching_run_audit.json](../RegimeSwitching/results/regime_switching_run_audit.json).
 
 
 ### Q6: Identification of regimes
 
-Every specification in the estimated menu switches innovation variance, so increasing $\sigma_i$ orders all reported regimes. The same permutation is applied to coefficients, both transition-matrix axes, and probability paths. Mean-only switching with a shared variance is discussed only to illustrate the algebra; variance ordering would not identify those regimes. Exact variance ties likewise leave the tied labels unidentified.
+Every specification in the estimated menu switches innovation variance, so increasing $\sigma(s)$ orders all reported regimes. The same permutation is applied to coefficients, both transition-matrix axes, and probability paths. Mean-only switching with a shared variance is discussed only to illustrate the algebra; variance ordering would not identify those regimes. Exact variance ties likewise leave the tied labels unidentified.
 
 **Evidence:** [RegimeSwitching/README.md](../RegimeSwitching/README.md); [RegimeSwitching/estimate_regime_switching_models.py](../RegimeSwitching/estimate_regime_switching_models.py).
 
@@ -106,11 +106,11 @@ The symmetric-p/full-n and positive-only-p/full-n searches finished at both freq
 **Evidence:** [BEGE_GARCH/Full_BEGE/README.md](../BEGE_GARCH/Full_BEGE/README.md); [BEGE_GARCH/ConstantP_BEGE/README.md](../BEGE_GARCH/ConstantP_BEGE/README.md); [BEGE_GARCH/ConstantN_BEGE/README.md](../BEGE_GARCH/ConstantN_BEGE/README.md); [RevisionResponses/archived_full_candidate_check.csv](../RevisionResponses/archived_full_candidate_check.csv); [BEGE_GARCH/restricted_full_comparison.md](../BEGE_GARCH/restricted_full_comparison.md); [BEGE_GARCH/SymmetricP_BEGE/README.md](../BEGE_GARCH/SymmetricP_BEGE/README.md); [BEGE_GARCH/SymmetricP_BEGE/README_monthly.md](../BEGE_GARCH/SymmetricP_BEGE/README_monthly.md); [BEGE_GARCH/PositiveOnlyP_BEGE/README.md](../BEGE_GARCH/PositiveOnlyP_BEGE/README.md); [BEGE_GARCH/PositiveOnlyP_BEGE/README_monthly.md](../BEGE_GARCH/PositiveOnlyP_BEGE/README_monthly.md).
 
 
-### B1: BIC excluding the SPF-only mean
+### B1: Model selection excluding the SPF-only mean
 
-The anchored mean remains a benchmark. Excluding it, while retaining estimated SPF loadings, the three lowest quarterly BICs are: EGARCH(1,1), ARX(1,1), Student's $t$ (BIC 397.5303); GJR-GARCH(1,1), ARX(1,1), Student's $t$ (BIC 397.8925); EGARCH(1,1), ARX(2,1), Student's $t$ (BIC 399.9321). The monthly winner under this exclusion is GARCH(1,1), ARX(1,1), Student's $t$ (BIC -149.7452). The PDF retains the earlier result set and the four report means. Mean coefficients remain jointly estimated with volatility; this is a sensitivity comparison, not a change to the estimation menu.
+The anchored mean remains a benchmark, but every model-selection table is now also reported without it: the GARCH-family selections by AIC and BIC (now with log likelihoods), the regime-switching selection, and the BEGE comparison of all specifications and mean processes. Excluding it, the three lowest quarterly GARCH-family BICs are: EGARCH(1,1), ARX(1,1), Student's $t$ (BIC 397.5303); GJR-GARCH(1,1), ARX(1,1), Student's $t$ (BIC 397.8925); EGARCH(1,1), ARX(2,1), Student's $t$ (BIC 399.9321). Among BEGE models, quarterly BIC moves from Constant-p Full BEGE with the Constant mean to the same specification with ARX(1,1) (BIC 401.5119). No regime-switching or monthly selection uses the Constant mean. Mean coefficients remain jointly estimated with volatility.
 
-**Evidence:** [GARCH/results_garch_distributions/garch_family_best_models.md](../GARCH/results_garch_distributions/garch_family_best_models.md); [ModelComparison/model_ranking_quarterly.csv](../ModelComparison/model_ranking_quarterly.csv); [ModelComparison/model_ranking_monthly.csv](../ModelComparison/model_ranking_monthly.csv); [DataSummary/README.md](../DataSummary/README.md).
+**Evidence:** [GARCH/results_garch_distributions/garch_family_best_models.md](../GARCH/results_garch_distributions/garch_family_best_models.md); [ModelComparison/model_ranking_quarterly.csv](../ModelComparison/model_ranking_quarterly.csv); [ModelComparison/model_ranking_monthly.csv](../ModelComparison/model_ranking_monthly.csv); [DataSummary/README.md](../DataSummary/README.md); [GARCH/results_garch_distributions_monthly/garch_family_best_models.md](../GARCH/results_garch_distributions_monthly/garch_family_best_models.md); [RegimeSwitching/results/regime_switching_results.md](../RegimeSwitching/results/regime_switching_results.md); [BEGE_GARCH/model_selection/README.md](../BEGE_GARCH/model_selection/README.md); [BEGE_GARCH/model_selection/README_monthly.md](../BEGE_GARCH/model_selection/README_monthly.md).
 
 
 ### B2: Add BEGE-EGARCH

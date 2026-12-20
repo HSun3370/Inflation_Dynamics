@@ -13,6 +13,7 @@ Each model is selected from 5,000 starts; only estimates that passed all checks 
 
 | Mean | K | Sw.AR | Sw.SPF | Sw.Dist | LogLik | AIC | BIC |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| Zero | 2 | N | N | Y | -347.5144 | 703.0288 | 721.1872 |
 | Constant | 2 | N | N | Y | 19.5811 | -31.1623 | -13.0039 |
 | ARX(1,1) | 2 | N | N | Y | 89.9563 | -165.9125 | -134.1354 |
 | ARX(1,1) | 2 | Y | N | Y | 91.8501 | -165.7002 | -124.8439 |
@@ -26,3 +27,14 @@ Each model is selected from 5,000 starts; only estimates that passed all checks 
 | ARX(2,2) | 2 | Y | N | Y | 92.4836 | -160.9672 | -106.4922 |
 | ARX(2,2) | 2 | Y | Y | Y | 93.1905 | -158.3810 | -94.8268 |
 | ARX(2,2) | 3 | Y | N | Y | 117.6247 | -195.2495 | -104.4578 |
+
+The Constant mean uses the professional forecast as the conditional mean and estimates no mean coefficients. The OLS regressions reject it, so the selection by each criterion is also reported with the Constant mean excluded from the candidates. Neither criterion selects the Constant mean, so excluding it leaves both selections unchanged. The best-model page that follows reports the AIC-selected specification.
+
+**Model selection by AIC and BIC**
+
+| Criterion | Candidate means | Mean | K | Sw.AR | Sw.SPF | Sw.Dist | LogLik | AIC | BIC |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| AIC | All means | ARX(2,1) | 3 | Y | N | Y | 116.7792 | -195.5584 | -109.3062 |
+| AIC | Excluding Constant | ARX(2,1) | 3 | Y | N | Y | 116.7792 | -195.5584 | -109.3062 |
+| BIC | All means | ARX(1,1) | 2 | N | N | Y | 89.9563 | -165.9125 | -134.1354 |
+| BIC | Excluding Constant | ARX(1,1) | 2 | N | N | Y | 89.9563 | -165.9125 | -134.1354 |

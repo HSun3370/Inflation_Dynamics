@@ -17,6 +17,8 @@ if str(PROJECT_ROOT) not in sys.path:
 from BEGE_GARCH.BEGE_GARCH import _make_residual_function, bege_implied_variance, loglikedgam_constant
 from BEGE_GARCH.bege_batch import (
     IMPLAUSIBLY_HIGH_LOGLIK_THRESHOLD,
+    estimator_mean_type,
+    seed_from_path as _batch_seed_from_path,
     MONTHLY_TYPST_STYLE,
     TOP_MODELS_PER_MEAN,
     _append_path_quantile_table,
@@ -43,10 +45,11 @@ from BEGE_GARCH.bege_batch import (
 )
 
 
-MEAN_TYPES = ["constant", "ARX(1,0)", "ARX(1,1)", "ARX(2,0)", "ARX(2,1)", "ARX(2,2)"]
+MEAN_TYPES = ["zero", "constant", "ARX(1,0)", "ARX(1,1)", "ARX(2,0)", "ARX(2,1)", "ARX(2,2)"]
 REPORT_DROP_COLUMNS = {"message"}
 SHAPE_SUM_INTEGER_TOL = 1e-8
 MEAN_PARAM_NAMES = {
+    "zero": [],
     "constant": [],
     "ARX(1,0)": ["c", "rho_1"],
     "ARX(1,1)": ["c", "rho_1", "phi_1"],
@@ -55,6 +58,7 @@ MEAN_PARAM_NAMES = {
     "ARX(2,2)": ["c", "rho_1", "rho_2", "phi_1", "phi_2"],
 }
 PARAMETER_NAMES = {
+    "zero": ["shape_p", "shape_n", "sigma_p", "sigma_n"],
     "constant": ["shape_p", "shape_n", "sigma_p", "sigma_n"],
     "ARX(1,0)": ["c", "rho_1", "shape_p", "shape_n", "sigma_p", "sigma_n"],
     "ARX(1,1)": ["c", "rho_1", "phi_1", "shape_p", "shape_n", "sigma_p", "sigma_n"],
@@ -159,7 +163,7 @@ def best_by_mean(df: pd.DataFrame) -> list[pd.Series]:
 
 
 def _mean_stationarity_ok(mean_type: str, params: np.ndarray) -> bool:
-    if mean_type == "constant":
+    if mean_type in ("zero", "constant"):
         return True
     if mean_type in {"ARX(1,0)", "ARX(1,1)"}:
         return bool(params.size >= 2 and np.isfinite(params[1]) and abs(params[1]) < 1.0)
@@ -190,7 +194,7 @@ def _bounds_for_row(spec: dict, mean_type: str) -> list[tuple[float | None, floa
     ymin = float(np.min(y))
     ymax = float(np.max(y))
 
-    if mean_type == "constant":
+    if mean_type in ("zero", "constant"):
         bounds_mean: list[tuple[float | None, float | None]] = []
     elif mean_type == "ARX(1,0)":
         bounds_mean = [(ymin, ymax), (-1.0, 1.0)]
@@ -232,7 +236,7 @@ def _constant_likelihood_functions(
     big_penalty: float = 1e12,
     big_vec_penalty: float = 1e6,
 ):
-    residual_function = _make_residual_function(spec["Y"], spec["X"], mean_type)
+    residual_function = _make_residual_function(spec["Y"], spec["X"], estimator_mean_type(mean_type))
     n_obs = int(np.asarray(spec["Y"], dtype=float).shape[0])
     num_m = len(MEAN_PARAM_NAMES[mean_type])
 
@@ -363,7 +367,7 @@ def add_selection_diagnostics(df: pd.DataFrame, project_root: Path) -> pd.DataFr
             if not bounds_ok:
                 reasons.append("parameter outside documented bounds")
 
-            residuals = _make_residual_function(spec["Y"], spec["X"], mean_type)(mean_params)
+            residuals = _make_residual_function(spec["Y"], spec["X"], estimator_mean_type(mean_type))(mean_params)
             pseries = np.full_like(residuals, shape_p, dtype=float)
             nseries = np.full_like(residuals, shape_n, dtype=float)
             cond_var = bege_implied_variance(pseries, nseries, sigma_p, sigma_n)
@@ -428,6 +432,14 @@ def _math_param(row: dict, name: str) -> str:
 
 def _mean_equation(row: dict) -> list[str]:
     mean_type = row["mean_type"]
+    if mean_type == "zero":
+        return [
+            "$$",
+            r"\pi_{t+1} = u_{t+1}",
+            "$$",
+            "",
+            "No conditional mean: inflation itself is the residual.",
+        ]
     if mean_type == "constant":
         return [
             "$$",
@@ -724,10 +736,8 @@ def seed_range_from_env():
 
 
 def seed_from_path(path: Path):
-    try:
-        return int(path.stem.split("_", 1)[1])
-    except (IndexError, ValueError):
-        return None
+    # draw_<seed>.csv, or draw_<seed>_<means>.csv for a run restricted by BEGE_MEAN_TYPES.
+    return _batch_seed_from_path(path)
 
 
 def filter_csv_files(csv_files: list[Path], start_seed, end_seed) -> list[Path]:

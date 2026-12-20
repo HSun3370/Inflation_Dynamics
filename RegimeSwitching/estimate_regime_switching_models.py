@@ -49,7 +49,7 @@ from statsmodels.tools.sm_exceptions import ConvergenceWarning, EstimationWarnin
 import MarkovRegression_t
 from joint_em import JointMeanMarkovRegression
 from ols_initialization import draw_ols_start, ols_reference
-from regime_moments import build_moment_section
+from regime_moments import build_jump_section, build_moment_section
 
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
 warnings.filterwarnings("ignore", category=EstimationWarning)
@@ -170,7 +170,14 @@ def load_effective_sample(path: Path | None = None) -> pd.DataFrame:
     return df
 
 
+# Means without an estimated intercept: Constant anchors the mean at SPF_t, and Zero has
+# no conditional mean (inflation itself is the residual). Both switch only the variance.
+NO_INTERCEPT_MEANS = {"Constant", "Zero"}
+
+
 def mean_processes() -> list[MeanProcessSpec]:
+    # Zero is appended last (added 2026-11-29) so the ids R01--R17 of the earlier
+    # specifications are unchanged; starts are seeded by the specification label.
     return [
         MeanProcessSpec(
             name="Constant",
@@ -191,6 +198,11 @@ def mean_processes() -> list[MeanProcessSpec]:
             name="ARX(2,2)",
             endog_col="Inflation",
             exog_cols=("Inflation_lag_1", "Inflation_lag_2", "SPF", "SPF_lag_1"),
+        ),
+        MeanProcessSpec(
+            name="Zero",
+            endog_col="Inflation",
+            exog_cols=(),
         ),
     ]
 
@@ -295,7 +307,7 @@ def build_model(df: pd.DataFrame, spec: ModelSpec) -> tuple[Any, list[bool], boo
         mask = exog_switch_mask(mean.exog_cols, switch)
         switching_exog = mask
 
-    has_arx_intercept = mean.name != "Constant"
+    has_arx_intercept = mean.name not in NO_INTERCEPT_MEANS
     kwargs = dict(
         endog=endog,
         exog=exog,
@@ -848,7 +860,7 @@ def build_results_markdown(results_df: pd.DataFrame) -> str:
     ].copy()
 
     # Ordered reporting: mean model -> #regime -> switching flags.
-    mean_order = {"Constant": 0, "ARX(1,1)": 1, "ARX(2,1)": 2, "ARX(2,2)": 3}
+    mean_order = {"Zero": 0, "Constant": 1, "ARX(1,1)": 2, "ARX(2,1)": 3, "ARX(2,2)": 4}
     yn_order = {"N": 0, "Y": 1}
     view["_mean_order"] = view["mean_process"].map(mean_order).fillna(999)
     view["_sw_ar_order"] = view["switching_ar"].map(yn_order).fillna(999)
@@ -888,6 +900,7 @@ def build_results_markdown(results_df: pd.DataFrame) -> str:
         ]
     )
 
+    selection = build_selection_markdown(view)
     for c in ["LogLik", "AIC", "BIC"]:
         view[c] = view[c].map(lambda x: f"{x:.4f}")
 
@@ -913,7 +926,49 @@ def build_results_markdown(results_df: pd.DataFrame) -> str:
             "updated collection rules; verification of saved estimates checks their "
             "local stability only."
         )
-    return TYPST_PREAMBLE + "\n\n" + intro + "\n\n" + _markdown_table(view)
+    return TYPST_PREAMBLE + "\n\n" + intro + "\n\n" + _markdown_table(view) + selection
+
+
+def build_selection_markdown(view: pd.DataFrame) -> str:
+    """AIC- and BIC-selected specifications, over all means and without the Constant mean.
+
+    The Constant mean uses the professional forecast as the conditional mean with no
+    estimated mean coefficients; it is strongly rejected by the OLS regressions, so each
+    selection is also reported with it excluded. `view` holds the reported (verified
+    Normal) estimates with numeric LogLik, AIC and BIC.
+    """
+    if view.empty:
+        return ""
+    columns = ["Mean", "K", "Sw.AR", "Sw.SPF", "Sw.Dist", "LogLik", "AIC", "BIC"]
+    rows, changed = [], []
+    for criterion in ("AIC", "BIC"):
+        best_all = view.loc[view[criterion].idxmin()]
+        ex = view[view["Mean"] != "Constant"]
+        for label, best in (("All means", best_all),
+                            ("Excluding Constant", ex.loc[ex[criterion].idxmin()] if not ex.empty else None)):
+            if best is None:
+                continue
+            rows.append({"Criterion": criterion, "Candidate means": label,
+                         **{c: best[c] for c in columns}})
+        if best_all["Mean"] == "Constant":
+            changed.append(criterion)
+    table = pd.DataFrame(rows)
+    for c in ["LogLik", "AIC", "BIC"]:
+        table[c] = table[c].map(lambda x: f"{x:.4f}")
+    if changed:
+        note = (f"{' and '.join(changed)} {'select' if len(changed) > 1 else 'selects'} the "
+                "Constant mean; the rows labeled Excluding Constant give the selection with the "
+                "Constant mean removed from the candidates.")
+    else:
+        note = ("Neither criterion selects the Constant mean, so excluding it leaves both "
+                "selections unchanged.")
+    return (
+        "\n\nThe Constant mean uses the professional forecast as the conditional mean and estimates "
+        "no mean coefficients. The OLS regressions reject it, so the selection by each criterion is "
+        f"also reported with the Constant mean excluded from the candidates. {note} The best-model "
+        "page that follows reports the AIC-selected specification.\n\n"
+        "**Model selection by AIC and BIC**\n\n" + _markdown_table(table)
+    )
 
 
 def _fmt4(x: Any) -> str:
@@ -926,17 +981,20 @@ def _fmt4(x: Any) -> str:
     return f"{val:.4f}"
 
 
-def _parameter_label(base_name: str) -> str:
-    labels = {
-        "const": "$c$",
-        "Inflation_lag_1": "$\\rho_1$",
-        "Inflation_lag_2": "$\\rho_2$",
-        "SPF": "$\\phi_1$",
-        "SPF_lag_1": "$\\phi_2$",
-        "sigma2": "$\\sigma^2$",
-        "nu": "$\\nu$",
+def _parameter_label(base_name: str, switches: bool = False) -> str:
+    """Symbol of a parameter; a switching parameter is written as a function of the regime s."""
+    symbols = {
+        "const": "\\alpha",
+        "Inflation_lag_1": "\\rho_1",
+        "Inflation_lag_2": "\\rho_2",
+        "SPF": "\\phi_1",
+        "SPF_lag_1": "\\phi_2",
+        "sigma2": "\\sigma",
+        "nu": "\\nu",
     }
-    return labels.get(base_name, f"`{base_name}`")
+    if base_name not in symbols:
+        return f"`{base_name}`"
+    return f"${symbols[base_name]}" + ("(s)$" if switches else "$")
 
 
 def _inflation_term(col: str) -> str:
@@ -950,28 +1008,26 @@ def _inflation_term(col: str) -> str:
 
 
 def _coefficient_symbol(col: str, switches: bool) -> str:
+    """Coefficient in the equation for pi_{t+1}: a switching one depends on S_{t+1}."""
     base = {
+        "const": "\\alpha",
         "Inflation_lag_1": "\\rho_1",
         "Inflation_lag_2": "\\rho_2",
         "SPF": "\\phi_1",
         "SPF_lag_1": "\\phi_2",
     }.get(col, col)
-    if not switches:
-        return base
-    if "_" in base:
-        root, sub = base.split("_", 1)
-        return f"{root}_{{{sub},i}}"
-    return f"{base}_{{i}}"
+    return f"{base}(S_{{t+1}})" if switches else base
 
 
 def _mean_equation_markdown(best_row: pd.Series) -> str:
+    sigma = "\\sigma(S_{t+1})" if best_row["switching_distribution"] == "Y" else "\\sigma"
     if best_row["mean_process"] == "Constant":
-        return "$$\n\\pi_{t+1} = SPF_t + \\sigma_i z_{t+1},\\qquad Z_t=e_i.\n$$"
+        return "$$\n\\pi_{t+1} = SPF_t + " + sigma + "\\,z_{t+1}.\n$$"
+    if best_row["mean_process"] == "Zero":
+        return "$$\n\\pi_{t+1} = " + sigma + "\\,z_{t+1}.\n$$"
 
     exog_cols = [c for c in str(best_row["exog_cols"]).split(",") if c]
-    terms: list[str] = []
-    intercept = "c_i" if best_row["intercept_switches_by_regime"] == "Y" else "c"
-    terms.append(intercept)
+    terms = [_coefficient_symbol("const", best_row["intercept_switches_by_regime"] == "Y")]
     for col in exog_cols:
         switches = (best_row["switching_ar"] == "Y" and is_ar_col(col)) or (
             best_row["switching_spf"] == "Y" and is_spf_col(col)
@@ -979,8 +1035,7 @@ def _mean_equation_markdown(best_row: pd.Series) -> str:
         terms.append(f"{_coefficient_symbol(col, switches)}\\,{_inflation_term(col)}")
 
     rhs = " + ".join(terms)
-    sigma = "\\sigma_i" if best_row["switching_distribution"] == "Y" else "\\sigma"
-    return "$$\n\\pi_{t+1} = " + rhs + " + " + sigma + " z_{t+1},\\qquad Z_t=e_i.\n$$"
+    return "$$\n\\pi_{t+1} = " + rhs + " + " + sigma + "\\,z_{t+1}.\n$$"
 
 
 def _parallel_mean_parameter_table(best_row: pd.Series, best_params: pd.DataFrame) -> pd.DataFrame:
@@ -993,17 +1048,18 @@ def _parallel_mean_parameter_table(best_row: pd.Series, best_params: pd.DataFram
 
     entries: list[tuple[str, str, bool]] = []
     if has_intercept:
-        entries.append(("const", "$c$", best_row["intercept_switches_by_regime"] == "Y"))
+        intercept_switches = best_row["intercept_switches_by_regime"] == "Y"
+        entries.append(("const", _parameter_label("const", intercept_switches), intercept_switches))
     for col in exog_cols:
         switches = (best_row["switching_ar"] == "Y" and is_ar_col(col)) or (
             best_row["switching_spf"] == "Y" and is_spf_col(col)
         )
-        entries.append((col, _parameter_label(col), switches))
+        entries.append((col, _parameter_label(col, switches), switches))
 
     for base_name, label, switches in entries:
         row: dict[str, Any] = {"Parameter": label, "Switching": format_bool(switches)}
         for r in range(k_regimes):
-            row[f"Regime {r}"] = _fmt4(_value_by_regime(estimates, base_name, r))
+            row[f"$s={r}$"] = _fmt4(_value_by_regime(estimates, base_name, r))
         rows.append(row)
 
     return pd.DataFrame(rows)
@@ -1017,9 +1073,11 @@ def _parallel_distribution_parameter_table(
     rows: list[dict[str, Any]] = []
 
     # The model estimates sigma^2; the report shows the shock standard deviation sigma.
-    entries = [("sigma2", "$\\sigma$", best_row["switching_distribution"] == "Y")]
+    sigma_switches = best_row["switching_distribution"] == "Y"
+    entries = [("sigma2", _parameter_label("sigma2", sigma_switches), sigma_switches)]
     if any(str(p).startswith("nu") for p in best_params["parameter"]):
-        entries.append(("nu", "$\\nu$", best_row["switching_nu"] == "Y"))
+        nu_switches = best_row["switching_nu"] == "Y"
+        entries.append(("nu", _parameter_label("nu", nu_switches), nu_switches))
 
     for base_name, label, switches in entries:
         row: dict[str, Any] = {"Parameter": label, "Switching": format_bool(switches)}
@@ -1027,7 +1085,7 @@ def _parallel_distribution_parameter_table(
             value = _value_by_regime(estimates, base_name, r)
             if base_name == "sigma2":
                 value = np.sqrt(value)
-            row[f"Regime {r}"] = _fmt4(value)
+            row[f"$s={r}$"] = _fmt4(value)
         rows.append(row)
 
     return pd.DataFrame(rows)
@@ -1035,29 +1093,29 @@ def _parallel_distribution_parameter_table(
 
 def _transition_matrix_table(result: Any) -> pd.DataFrame:
     mat = np.asarray(result.regime_transition[:, :, 0], dtype=float)
-    # statsmodels uses [to_regime, from_regime]; report in a
-    # row-stochastic "from -> to" layout.
+    # statsmodels uses [to_regime, from_regime]; report p_ij = Pr(S_{t+1}=j | S_t=i)
+    # in a row-stochastic "from -> to" layout.
     from_to = mat.T
     k = from_to.shape[0]
-    cols = ["From \\ To"] + [f"Regime {j}" for j in range(k)] + ["Row Sum"]
+    cols = ["$S_t$ \\ $S_{t+1}$"] + [f"${j}$" for j in range(k)] + ["Row Sum"]
     rows: list[list[Any]] = []
     for i in range(k):
         probs = from_to[i].tolist()
-        rows.append([f"Regime {i}", *[_fmt4(v) for v in probs], _fmt4(np.sum(from_to[i]))])
+        rows.append([f"${i}$", *[_fmt4(v) for v in probs], _fmt4(np.sum(from_to[i]))])
     return pd.DataFrame(rows, columns=cols)
 
 
 def _switching_parts(best_row: pd.Series) -> tuple[str, str]:
     blocks: list[tuple[str, str]] = []
     if best_row["has_intercept"] == "Y" or "Inflation_lag" in str(best_row["exog_cols"]):
-        blocks.append(("AR block, including $c$", best_row["switching_ar"]))
+        blocks.append(("AR block, including $\\alpha$", best_row["switching_ar"]))
     if any(is_spf_col(c) for c in str(best_row["exog_cols"]).split(",") if c):
         blocks.append(("SPF block", best_row["switching_spf"]))
-    # σ² and ν treated as a joint shock-distribution block.
+    # σ and ν treated as a joint shock-distribution block.
     if best_row["error_distribution"] == "Student t":
-        blocks.append(("shock distribution ($\\sigma^2$, $\\nu$)", best_row["switching_distribution"]))
+        blocks.append(("shock distribution ($\\sigma$, $\\nu$)", best_row["switching_distribution"]))
     else:
-        blocks.append(("$\\sigma^2$", best_row["switching_distribution"]))
+        blocks.append(("volatility $\\sigma$", best_row["switching_distribution"]))
 
     switching = [label for label, flag in blocks if flag == "Y"]
     fixed = [label for label, flag in blocks if flag != "Y"]
@@ -1067,14 +1125,14 @@ def _switching_parts(best_row: pd.Series) -> tuple[str, str]:
 def _switching_block_table(best_row: pd.Series) -> pd.DataFrame:
     rows: list[dict[str, str]] = []
     if best_row["has_intercept"] == "Y" or "Inflation_lag" in str(best_row["exog_cols"]):
-        rows.append({"Block": "AR block, including $c$", "Switching": best_row["switching_ar"]})
+        rows.append({"Block": "AR block, including $\\alpha$", "Switching": best_row["switching_ar"]})
     if any(is_spf_col(c) for c in str(best_row["exog_cols"]).split(",") if c):
         rows.append({"Block": "SPF block", "Switching": best_row["switching_spf"]})
-    # σ² and ν shown as a joint distribution block; ν is held common across regimes.
+    # σ and ν shown as a joint distribution block; ν is held common across regimes.
     if best_row["error_distribution"] == "Student t":
-        rows.append({"Block": "Shock distribution ($\\sigma^2$, $\\nu$)", "Switching": best_row["switching_distribution"]})
+        rows.append({"Block": "Shock distribution ($\\sigma$, $\\nu$)", "Switching": best_row["switching_distribution"]})
     else:
-        rows.append({"Block": "Shock distribution ($\\sigma^2$)", "Switching": best_row["switching_distribution"]})
+        rows.append({"Block": "Volatility $\\sigma$", "Switching": best_row["switching_distribution"]})
     return pd.DataFrame(rows)
 
 
@@ -1222,9 +1280,12 @@ def build_best_model_markdown(
     if best_row["error_distribution"] == "Normal":
         moment_section = build_moment_section(
             best_result, df, out_dir, anchored=best_row["mean_process"] == "Constant")
+        jump_section = build_jump_section(
+            best_result, df, out_dir, anchored=best_row["mean_process"] == "Constant")
     else:
         moment_section = "## Empirical Variance Path Quantiles\n\n" + _markdown_table(
             _variance_quantile_table(best_result))
+        jump_section = ""
 
     lines = [
         "# Best Regime-Switching Model",
@@ -1248,8 +1309,12 @@ def build_best_model_markdown(
         "## Mean Process",
         _mean_equation_markdown(best_row),
         "",
-        "Here $Z_t=e_i$ denotes regime $i$, which generates $\\pi_{t+1}$, and "
-        "$z_{t+1}$ is the standardized innovation with the distribution reported below.",
+        "Here $S_{t+1}\\in\\{"
+        + ",".join(str(s) for s in range(int(best_row["k_regimes"])))
+        + "\\}$ is the regime in effect when $\\pi_{t+1}$ is realized, so a "
+        "coefficient written as a function of $S_{t+1}$ switches with it; "
+        "$z_{t+1}$ is the standardized innovation with the distribution reported below. "
+        "The tables give the value of each parameter in regime $s$.",
         "",
         "## Mean Parameter Values",
         _markdown_table(mean_regime_table),
@@ -1261,17 +1326,22 @@ def build_best_model_markdown(
         _markdown_table(regime_sample_means),
         "",
         "**Note.** Each observation $\\pi_{t+1}$ is assigned to the regime "
-        "$i=\\arg\\max_j\\widetilde{Q}_{j,t}$, using the same smoothed classification as the plot. "
+        "$\\arg\\max_jP_{t+1\\mid T}(j)$, using the same smoothed classification as the plot. "
         "The table reports the simple, unweighted average of observed inflation over the dates "
         "assigned to each regime, in percent per quarter or month, without annualization. "
         "These sample means illustrate average inflation within each classified regime; "
         "they are not model-implied unconditional means.",
         "",
         "## Transition Probability Matrix",
+        "Entry $(i,j)$ is $p_{ij}=\\Pr(S_{t+1}=j\\mid S_t=i)$.",
+        "",
         _markdown_table(transition_matrix),
         "",
+        jump_section,
+        "",
         "## Regime Classification Plot",
-        "Shading selects the largest component of $\\widetilde{Q}_t=E[Z_t\\mid\\mathcal{F}_T]$ "
+        "Shading selects the largest smoothed probability "
+        "$P_{t+1\\mid T}(j)=\\Pr(S_{t+1}=j\\mid I_T)$ "
         "and displays it at the date of $\\pi_{t+1}$. It uses the full sample.",
         "",
         f"![Inflation with Smoothed Regime Classifications]({plot_name})",
@@ -1471,7 +1541,7 @@ def _finalize_estimates(
         elif "stability_verified" not in row:
             row.update(stability_verified=False, stability_status="not_checked")
         identified = _candidate(
-            df, spec, mask, spec.mean_process.name != "Constant",
+            df, spec, mask, spec.mean_process.name not in NO_INTERCEPT_MEANS,
             (float(result.llf), 0, str(saved["fit_strategy"]), result),
         )
         keep_saved = {"selection_status", "fit_strategy", "fit_attempts",

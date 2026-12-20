@@ -27,6 +27,7 @@ When implementing, refactoring, documenting, or testing estimation code, keep th
 
 ### Mean Process Menu
 From `MeanProcess/README.md`, keep mean-model options aligned with:
+- Zero
 - Constant
 - ARX(1,0)
 - ARX(1,1)
@@ -35,6 +36,10 @@ From `MeanProcess/README.md`, keep mean-model options aligned with:
 - ARX(2,2)
 
 ARX(1,0) and ARX(2,0) (pure AR, no SPF terms) were added by the user on 2026-11-10 for all volatility models (GARCH family and BEGE); they use the precomputed inflation-lag columns. Regime-switching keeps its own menu (see `RegimeSwitching/README.md`). In the GARCH script, model ids and seeds follow `MEAN_ADDITION_ROUNDS`, so the earlier 144 combinations keep their ids `M001`--`M144` and the new means are `M145`--`M216`.
+
+Zero (no conditional mean, $\pi_{t+1}=u_{t+1}$: inflation itself is the residual, no mean parameters) was added by the user on 2026-11-29 for the OLS benchmark and every volatility model, and is part of the report menu (Zero, Constant, ARX(1,1), ARX(2,1), ARX(2,2)). It was estimated without re-running the other means: GARCH ids `M217`--`M252` (third `MEAN_ADDITION_ROUNDS` round); regime-switching `R18`--`R19` (variance-only switching, appended last so `R01`--`R17` keep their ids and label-based seeds); BEGE seed jobs restricted with `BEGE_MEAN_TYPES=zero`, which write `draw_<seed>_zero.csv` beside the six-mean `draw_<seed>.csv` and draw the same starts as a full search. The BEGE estimators handle Zero through their no-parameter `constant` branch (`bege_batch.estimator_mean_type`). Zero stays a candidate in the selections that exclude the Constant mean.
+
+Model selection without the Constant mean (advisor request, user-approved 2026-11-25): the Constant mean ($\hat\pi_{t+1}=SPF_t$, no estimated mean coefficients) stays in every estimation menu, but every reported model selection (GARCH family, regime switching, BEGE) is also given with it excluded from the candidates. GARCH selection tables report LogLik, AIC, and BIC. Keep these comparisons in the generators (`GARCH/estimate_garch_results.py`, `RegimeSwitching/estimate_regime_switching_models.py`, `BEGE_GARCH/model_selection/select_bege_models.py`), not only in the report builder.
 
 For BEGE runs, default to skipping ARX(2,2) unless explicitly requested, matching documented practice.
 
@@ -63,7 +68,7 @@ When implementing, refactoring, documenting, or testing BEGE estimation code:
 * Keep these five BEGE specifications aligned across code, scripts, result collection, and documentation.
 * Do not silently add, remove, rename, or merge BEGE specifications.
 * If a BEGE specification is intentionally excluded from a run, state the reason explicitly in the script output, logs, or accompanying documentation.
-* For BEGE runs, continue to run all six mean processes unless explicitly requested, consistent with documented practice.
+* For BEGE runs, continue to run all seven mean processes (six before 2026-11-29, plus Zero) unless explicitly requested, consistent with documented practice.
 * When submitting jobs in server, don't compute SE of paramters. When reporting the best results, compute SE for the best models and report them in md file. 
 User-requested extensions (2026-11-14): `SymmetricP_BEGE` imposes
 `phi_p_plus = phi_p_minus = phi_p`; `PositiveOnlyP_BEGE` imposes `phi_p_minus = 0`.
@@ -137,6 +142,7 @@ When summarizing BEGE results across random-start jobs:
 * Aggregate all valid estimates across the 10 jobs for the same mean process and BEGE specification.
 * Rank admissible estimates by maximized log likelihood within each mean process.
 * Write cleaned estimation outputs split by mean process under `results/`, using stable filenames:
+  * `zero.csv`
   * `constant.csv`
   * `ARX_1_0.csv`
   * `ARX_1_1.csv`
@@ -144,6 +150,7 @@ When summarizing BEGE results across random-start jobs:
   * `ARX_2_1.csv`
   * `ARX_2_2.csv`
 * In `results/best_model.md`, report only the single best admissible estimate for each BEGE specification, ranked by maximized log likelihood.
+* Cross-specification selection (user-requested 2026-11-25): because the likelihood-best estimate favors the richest mean, the report compares BEGE models by AIC and BIC instead of printing the per-specification pages. `BEGE_GARCH/model_selection/select_bege_models.py` tabulates, for every reported specification and report mean, the best admissible estimate with k, LogLik, AIC, and BIC; selects the AIC- and BIC-best pairs over all means and with the Constant mean excluded; computes standard errors for those selected estimates only; and writes `BEGE_GARCH/model_selection/README.md` and `README_monthly.md`. Rerun it after every BEGE collection.
 * Compute standard errors only at the result-reporting stage for the reported best estimate; do not compute standard errors in server-side raw search jobs unless the user explicitly requests it.
 * In generated `results/best_model.md` markdown, format reported numeric estimates, standard errors, likelihood criteria, and diagnostic table values with exactly four digits after the decimal point.
 * In every BEGE best-model summary table, report the number of observations `N` and the sample period (first--last period of the effective sample, e.g. `1969Q2--2026Q3`) next to LogLik, AIC, and BIC. This replaces the `sigma_p`, `sigma_n`, and `sqrt(Var(u))` summary columns used earlier on 2026-11-11 (user-requested 2026-11-11); `sigma_p` and `sigma_n` remain in the parameter table.
@@ -159,6 +166,7 @@ When summarizing BEGE results across random-start jobs:
 
 ### Regime Switching
 - Treat `RegimeSwitching/README.md` as the canonical regime-switching specification document.
+- Timing and notation (advisor request, user-requested 2026-12-19): all parameters of the equation for `pi_{t+1}` depend on the regime at t+1, written `pi_{t+1} = alpha(S_{t+1}) + rho_1(S_{t+1}) pi_t + ... + sigma(S_{t+1}) z_{t+1}` with `S_{t+1}` in `{0,...,K-1}` (two-regime form `alpha_0 + alpha_1 S_{t+1}`), transition `p_ij = Pr(S_{t+1}=j | S_t=i)`, and the teaching-note filter `P_{t+2|t+1} = Pi'(f_{t+1} (.) P_{t+1|t}) / ((f_{t+1} (.) P_{t+1|t})'e)`. This is the timing of the statsmodels `MarkovRegression` estimates; the earlier `Z_t` notation denoted the same regime. `RegimeSwitching/check_teaching_note_likelihood.py` reproduces the saved likelihoods with this recursion. Report the conditional variance with its jump term, including `Var(pi_{t+1} | S_t=i, I_t)`. Do not reintroduce `Z_t`/`Q_t` notation in reports.
 - Gaussian EM initialization jointly updates shared and switching mean coefficients by weighted least squares with weights equal to smoothed regime probabilities divided by the preceding innovation variances (corrected 2026-11-12 after comparing the QuantMFR implementation). Preserve coefficient-sharing restrictions, use no ridge penalty, and retain the full joint BFGS/L-BFGS optimization afterward. The optional Student-t initializer is unchanged.
 - Random starts: 5,000 starts per Gaussian specification, including start 1, drawn uniformly from full-sample OLS coefficient estimates ± 2 HAC(12) standard errors, with independent draws for switching coefficients and a single draw for each shared coefficient. Draw each sigma from the positive part of its full-sample residual RMS ± 2 delta-method HAC(12) standard errors, then square it for the variance parameter. Draw each transition row independently from Dirichlet(1,...,1), uniform on the simplex (user-approved 2026-11-14). The optional Student-t starts are unchanged. Searches are run on the CBS Grid via `RegimeSwitching/submit_regime_switching_grid.sh` as blocks of 1,000 starts, one job per block. Each start keeps its own seed, so the selected estimate does not depend on the block size. Each start runs up to 1,000 EM iterations before BFGS/L-BFGS (raised from 50 by the user on 2026-11-11); raw blocks from searches with different settings are not merged.
 - Identification and optimization follow Bekaert, Engstrom and Ermolov (2015), Section 4.1.2 and Appendix B: initialize regime probabilities at their unconditional distribution, label selected estimates and reports by increasing innovation variance, and perturb/refit the selected provisional optimum after combining the search blocks. Permute switching mean parameters, both transition-matrix axes, and regime-probability paths together.

@@ -26,7 +26,8 @@ def ols_reference(model):
     HAC uses Bartlett weights and no small-sample correction, matching
     MeanProcess. The sigma standard error is the delta-method transform of
     the HAC standard error of the mean squared OLS residual. With no exog,
-    the model response already equals inflation minus its fixed SPF mean.
+    the model response is already the residual: inflation minus its fixed SPF
+    mean (Constant) or inflation itself (Zero).
     """
     if hasattr(model, "_ols_start_reference"):
         return model._ols_start_reference

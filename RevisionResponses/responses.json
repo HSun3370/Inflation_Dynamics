@@ -5,10 +5,9 @@
     "status": "Evaluation documented; publication deferred",
     "remaining": "Separate technical article with Justin and coordinated website release remain future work.",
     "file": "BEGE_GARCH/README.md",
-    "response": "The online appendix compares accuracy and speed against numerical integration and documents the stabilized evaluator. Those benchmarks use the older 215-observation sample and are separate from the updated estimation results. The proposed joint technical article and coordinated website release remain future work; the appendix is not that completed publication.",
+    "response": "Appendix B of the report compares accuracy and speed against numerical integration and documents the stabilized evaluator. Those benchmarks use the older 215-observation sample and are separate from the updated estimation results. The proposed joint technical article and coordinated website release remain future work; the appendix is not that completed publication.",
     "evidence": [
-      "BEGE_GARCH/BEGE_Density/BEGE_Density.md",
-      "OnlineAppendix/BEGE_Density_Evaluation.md"
+      "BEGE_GARCH/BEGE_Density/BEGE_Density.md"
     ],
     "anchor": "closed-form hypergeometric expression in stable regions, switches to a guarded\nsaddlepoint approximation when the closed form becomes numerically fragile.",
     "footnote": false
@@ -39,7 +38,7 @@
       "GARCH/results_garch_distributions/garch_family_best_models.md"
     ],
     "anchor": "#### EGARCH\n",
-    "anchor_count": 2,
+    "anchor_count": 3,
     "lead": "The expanded search gives the following EGARCH estimate."
   },
   {
@@ -55,7 +54,7 @@
       "GARCH/estimate_garch_results.py"
     ],
     "anchor": "#### GJR-GARCH\n",
-    "anchor_count": 2,
+    "anchor_count": 3,
     "lead": "Positive- and negative-shock coefficients are reported with their own standard errors."
   },
   {
@@ -64,7 +63,7 @@
     "status": "Larger searches completed; screening not implemented",
     "remaining": "The proposed large likelihood-only screen followed by optimization of the top starts is absent.",
     "file": "RegimeSwitching/README.md",
-    "response": "Both $K=2$ and $K=3$ are estimated: 17 specifications at each frequency. All switch innovation variance; two-regime ARX models allow all mean coefficients, the intercept/AR block alone, or no mean coefficients to switch; three-regime ARX models use the latter two cases. Constant contributes a variance-only model at each $K$. The table gives the bounds and OLS-based draws. Each of 5,000 starts receives EM initialization and joint MLE, followed by verification of the selected solution. The suggested likelihood-only screening of, for example, 10,000 draws to retain the best 50 has not been implemented in either regime switching or GARCH.",
+    "response": "Both $K=2$ and $K=3$ are estimated: 19 specifications at each frequency. All switch innovation variance; two-regime ARX models allow all mean coefficients, the intercept/AR block alone, or no mean coefficients to switch; three-regime ARX models use the latter two cases. Constant and the zero mean each contribute a variance-only model at each $K$. The table gives the bounds and OLS-based draws. Each of 5,000 starts receives EM initialization and joint MLE, followed by verification of the selected solution. The suggested likelihood-only screening of, for example, 10,000 draws to retain the best 50 has not been implemented in either regime switching or GARCH.",
     "evidence": [
       "RegimeSwitching/README.md",
       "RegimeSwitching/estimate_regime_switching_models.py",
@@ -79,7 +78,7 @@
     "status": "Completed and scope clarified",
     "remaining": "Mean-only switching remains an algebraic illustration, not an estimated specification.",
     "file": "RegimeSwitching/README.md",
-    "response": "Every specification in the estimated menu switches innovation variance, so increasing $\\sigma_i$ orders all reported regimes. The same permutation is applied to coefficients, both transition-matrix axes, and probability paths. Mean-only switching with a shared variance is discussed only to illustrate the algebra; variance ordering would not identify those regimes. Exact variance ties likewise leave the tied labels unidentified.",
+    "response": "Every specification in the estimated menu switches innovation variance, so increasing $\\sigma(s)$ orders all reported regimes. The same permutation is applied to coefficients, both transition-matrix axes, and probability paths. Mean-only switching with a shared variance is discussed only to illustrate the algebra; variance ordering would not identify those regimes. Exact variance ties likewise leave the tied labels unidentified.",
     "evidence": [
       "RegimeSwitching/README.md",
       "RegimeSwitching/estimate_regime_switching_models.py"
@@ -169,16 +168,20 @@
   },
   {
     "id": "B1",
-    "topic": "BIC excluding the SPF-only mean",
-    "status": "Comparison added in this revision",
-    "remaining": "Whether to exclude the anchored mean from the final model menu remains a project decision.",
+    "topic": "Model selection excluding the SPF-only mean",
+    "status": "Comparison added for all volatility models",
+    "remaining": "The Constant mean stays in the estimation menu as a benchmark; whether to drop it from the final menu remains a project decision.",
     "file": "GARCH/results_garch_distributions/garch_family_best_models.md",
-    "response": "The anchored mean remains a benchmark. Excluding it, while retaining estimated SPF loadings, the three lowest quarterly BICs are: EGARCH(1,1), ARX(1,1), Student's $t$ (BIC 397.5303); GJR-GARCH(1,1), ARX(1,1), Student's $t$ (BIC 397.8925); EGARCH(1,1), ARX(2,1), Student's $t$ (BIC 399.9321). The monthly winner under this exclusion is GARCH(1,1), ARX(1,1), Student's $t$ (BIC -149.7452). The PDF retains the earlier result set and the four report means. Mean coefficients remain jointly estimated with volatility; this is a sensitivity comparison, not a change to the estimation menu.",
+    "response": "The anchored mean remains a benchmark, but every model-selection table is now also reported without it: the GARCH-family selections by AIC and BIC (now with log likelihoods), the regime-switching selection, and the BEGE comparison of all specifications and mean processes. Excluding it, the three lowest quarterly GARCH-family BICs are: EGARCH(1,1), ARX(1,1), Student's $t$ (BIC 397.5303); GJR-GARCH(1,1), ARX(1,1), Student's $t$ (BIC 397.8925); EGARCH(1,1), ARX(2,1), Student's $t$ (BIC 399.9321). Among BEGE models, quarterly BIC moves from Constant-p Full BEGE with the Constant mean to the same specification with ARX(1,1) (BIC 401.5119). No regime-switching or monthly selection uses the Constant mean. Mean coefficients remain jointly estimated with volatility.",
     "evidence": [
       "GARCH/results_garch_distributions/garch_family_best_models.md",
       "ModelComparison/model_ranking_quarterly.csv",
       "ModelComparison/model_ranking_monthly.csv",
-      "DataSummary/README.md"
+      "DataSummary/README.md",
+      "GARCH/results_garch_distributions_monthly/garch_family_best_models.md",
+      "RegimeSwitching/results/regime_switching_results.md",
+      "BEGE_GARCH/model_selection/README.md",
+      "BEGE_GARCH/model_selection/README_monthly.md"
     ],
     "anchor": "**Model selection by BIC, excluding the Constant mean: GARCH vs GJR vs EGARCH**"
   },

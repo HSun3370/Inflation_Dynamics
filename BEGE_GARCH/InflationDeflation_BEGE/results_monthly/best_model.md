@@ -9,10 +9,10 @@
 
 # Inflation/Deflation BEGE-GJR Best Model Summary (Monthly)
 
-Generated: `2026-11-11T21:36:23`
-Total estimations: `2400`
-Converged estimations: `2400`
-Eligible estimations for best-model selection: `2400`
+Generated: `2026-11-29T17:08:37`
+Total estimations: `2800`
+Converged estimations: `2800`
+Eligible estimations for best-model selection: `2800`
 
 This report shows only the single likelihood-best admissible estimate. Standard errors are computed at the reporting stage and reported in the parameter table.
 
@@ -22,6 +22,7 @@ CSV outputs:
 - [best model with SE](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/InflationDeflation_BEGE/results_monthly/best_loglik_with_se.csv)
 - [selection diagnostics](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/InflationDeflation_BEGE/results_monthly/selection_diagnostics.csv)
 - [path quantiles](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/InflationDeflation_BEGE/results_monthly/path_quantile_diagnostics.csv)
+- [zero cleaned rows](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/InflationDeflation_BEGE/results_monthly/by_mean/zero.csv)
 - [constant cleaned rows](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/InflationDeflation_BEGE/results_monthly/by_mean/constant.csv)
 - [ARX(1,0) cleaned rows](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/InflationDeflation_BEGE/results_monthly/by_mean/ARX_1_0.csv)
 - [ARX(1,1) cleaned rows](https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/InflationDeflation_BEGE/results_monthly/by_mean/ARX_1_1.csv)

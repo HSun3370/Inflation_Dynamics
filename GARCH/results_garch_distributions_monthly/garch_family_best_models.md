@@ -16,7 +16,7 @@ Effective sample: **1969-02--2026-09** (**692 observations**, `Aggregate_CPI_inf
 
 All models are estimated with `arch` 7.0.0, which maximizes the likelihood by SLSQP subject to the bounds and linear constraints in the second column of the table below. `arch` imposes no bounds on mean-process coefficients or on the EGARCH coefficients $\alpha_i$ and $\gamma_j$. If a supplied starting vector violates any bound or constraint, `arch` silently replaces the whole vector with its own default start. Each model combination uses 5000 starts. Start 1 is the `arch` default (Gaussian mixture: the Student's $t$ estimates plus $(p_1,\mu_1,\sigma_1^2)=(0.3,0.1,1)$ when that vector is feasible, otherwise the `arch` default); starts 2--5000 are random draws from the third column. Every random draw lies inside `arch`'s feasible set and inside the stationary region (volatility persistence and AR roots below $1-10^{-6}$ in modulus), so `arch` uses every random start as drawn.
 
-$\bar v$ denotes the mean squared residual at `arch`'s mean starting values (OLS residuals for ARX means, $\pi_t-SPF_{t-1}$ for the Constant mean): Constant 0.0779, ARX(1,0) 0.0646, ARX(1,1) 0.0590, ARX(2,0) 0.0642, ARX(2,1) 0.0589, ARX(2,2) 0.0588.
+$\bar v$ denotes the mean squared residual at `arch`'s mean starting values (OLS residuals for ARX means, $\pi_t-SPF_{t-1}$ for the Constant mean, and $\pi_t$ for the Zero mean): Zero 0.2111, Constant 0.0779, ARX(1,0) 0.0646, ARX(1,1) 0.0590, ARX(2,0) 0.0642, ARX(2,1) 0.0589, ARX(2,2) 0.0588.
 
 | Parameter | `arch` bound / constraint | Random-start draw |
 |---|---|---|
@@ -36,7 +36,7 @@ $\bar v$ denotes the mean squared residual at `arch`'s mean starting values (OLS
 | $\omega$ | $[\ln\bar v-\ln10^4,\ \ln\bar v+\ln10^4]$ | uniform on the bound |
 | $\alpha_i$ | none | $U(-2,2)$ |
 | $\gamma_j$ | none | $U(-2,2)$ |
-| $\beta_k$ | $[0,q]$; $\sum\beta_k\le1$ | uniform on $\{\beta\ge0,\ \sum\beta_k<1\}$ |
+| $\beta_k$ | $[0,1]$; $\sum\beta_k\le1$ | uniform on $\{\beta\ge0,\ \sum\beta_k<1\}$ |
 | **Student's $t$** | | |
 | $\nu$ | $[2.05,\ 500]$ | log-uniform on the bound |
 | **Gaussian mixture** | | |
@@ -47,45 +47,65 @@ $\bar v$ denotes the mean squared residual at `arch`'s mean starting values (OLS
 Notes:
 
 - *Uniform on a region* means a uniform draw over the whole region: Dirichlet(1,…,1) weights for the volatility simplices, rejection sampling for the AR triangle and for `arch`'s caps. *Log-uniform* draws are uniform in the logarithm of the parameter. The AR restrictions apply to random starts and final selection; the optimizer itself imposes no bounds on the AR coefficients.
-- Compared with the stationarity conditions in the README, `arch`'s feasible set is the same for GARCH. For GJR-GARCH, `arch` also caps $\alpha_i\le1$, although stationarity alone allows $\alpha_i<2$ when $\gamma_i$ is small. For EGARCH, `arch` requires $\beta_k\ge0$, under which $\sum\beta_k<1$ is the stationarity condition; $\omega$ is also bounded. The mixture bounds come from this repository's `MixNormal` class. $\alpha_i$ and $\gamma_j$ in EGARCH are unbounded in `arch`; the reported EGARCH estimates have $\max|\alpha_i|=0.6378$ and $\max|\gamma_j|=0.2049$, well inside the draw range $[-2,2]$.
+- Compared with the stationarity conditions in the README, `arch`'s feasible set is the same for GARCH. For GJR-GARCH, `arch` also caps $\alpha_i\le1$, although stationarity alone allows $\alpha_i<2$ when $\gamma_i$ is small. For EGARCH, `arch` requires $\beta_k\ge0$, under which $\sum\beta_k<1$ is the stationarity condition and implies $\beta_k<1$; `arch`'s separate box bound $\beta_k\le q$ therefore never binds. $\omega$ is also bounded. The mixture bounds come from this repository's `MixNormal` class. $\alpha_i$ and $\gamma_j$ in EGARCH are unbounded in `arch`; the reported EGARCH estimates have $\max|\alpha_i|=2.6410$ and $\max|\gamma_j|=2.5748$, outside the draw range $[-2,2]$; that range restricts only the starting values, and the optimizer leaves these coefficients unbounded.
 - Selection: for each combination the reported estimate has the highest log likelihood among *admissible* starts, which must pass five checks. (1) SLSQP reports success and `arch` returns convergence flag 0. (2) The first-order (KKT) conditions hold: the numerical gradient of the log likelihood, net of non-negative multipliers on the active bounds and constraints, is at most 0.005$\cdot T$ in absolute value. When a start that would become the best fails this check, SLSQP is restarted from its own solution up to 5 times, because SLSQP sometimes stops just short of a genuine maximum. Points on extremely steep ridges, where SLSQP reports success with gradients of $10^1$--$10^6$, do not move and stay rejected. (3) Volatility is stationary. (4) The AR roots lie inside the unit circle. (5) For the Gaussian mixture, the component variances satisfy $\min(\sigma_1^2,\sigma_2^2)/\max(\sigma_1^2,\sigma_2^2)\ge0.01$. This Hathaway-type restriction keeps the mixture likelihood bounded; without it the best fits place a component with variance $10^{-6}$ on one or two observations. If no start passes, the best converged start that satisfies the first-order conditions is reported and flagged in the CSV `selection_status` column. `best_loglik_hits` in the summary CSV counts the admissible starts that came within 0.01 of the reported log likelihood, and `params_at_arch_bound` lists parameters of the reported estimate that sit on an `arch` bound.
-- In 2 of 216 combinations, a converged fit that satisfies the first-order conditions but fails stationarity or the mixture rule has a higher log likelihood than the reported estimate (largest difference 2.5353). For these combinations the likelihood peaks on the stationarity boundary or at a degenerate mixture, and the reported estimate is the best admissible local maximum. The CSV column `best_inadmissible_loglikelihood` records the higher value.
-- In this run, 64 of 216 reported estimates have at least one parameter on an `arch` bound; parameters on a bound, with counts: beta (51), alpha (13). Standard errors of estimates on a bound or an active constraint (for example $\beta_k=0$, or a GJR $\gamma_i=0$) are not asymptotically normal and should be read with caution.
+- In 14 of 252 combinations, a converged fit that satisfies the first-order conditions but fails stationarity or the mixture rule has a higher log likelihood than the reported estimate (largest difference 306.4170). For these combinations the likelihood peaks on the stationarity boundary or at a degenerate mixture, and the reported estimate is the best admissible local maximum. The CSV column `best_inadmissible_loglikelihood` records the higher value.
+- In this run, 84 of 252 reported estimates have at least one parameter on an `arch` bound; parameters on a bound, with counts: beta (52), alpha (25), nu (11), p_1 (2). Standard errors of estimates on a bound or an active constraint (for example $\beta_k=0$, or a GJR $\gamma_i=0$) are not asymptotically normal and should be read with caution.
 
 ## Model Selection
 
 For each model combination, the reported row uses the highest log-likelihood estimate that passes all admissibility checks (convergence, first-order conditions, volatility and mean stationarity, and the mixture variance ratio) across 5000 starts. If no start passes all checks, the reported row uses the best converged start that satisfies the first-order conditions and is flagged in the CSV `selection_status` column.
 
+The Constant mean uses the professional forecast as the conditional mean and estimates no mean coefficients. The OLS regressions reject it, and its residuals remain autocorrelated, so each selection is also reported with the Constant mean excluded from the candidates. Each table gives, for every distribution and volatility family, the selected order and mean process with its log likelihood, AIC, and BIC; the lowest value of the selection criterion is shown in red.
+
 **Table 2: Model selection by AIC: GARCH vs GJR vs EGARCH**
 
-| Distribution | GARCH Mean | GARCH Vol | GARCH AIC | GJR Mean | GJR Vol | GJR AIC | EGARCH Mean | EGARCH Vol | EGARCH AIC |
-|---|---|---|---:|---|---|---:|---|---|---:|
-| Normal | ARX(1,1) | (1,1) | -133.1821 | ARX(1,1) | (2,1) | -136.9738 | ARX(1,1) | (2,1) | -129.6969 |
-| Student's $t$ | ARX(1,1) | (1,1) | -181.5223 | ARX(1,1) | (1,1) | -184.3886 | ARX(1,1) | (1,1) | -176.6642 |
-| Gaussian mixture | ARX(1,1) | (1,1) | -181.2549 | ARX(1,1) | (1,1) | <span style="color:red">-184.4273</span> | ARX(1,1) | (1,1) | -178.7365 |
+| Distribution | Family | Order | Mean | LogLik | AIC | BIC |
+|---|---|---|---|---:|---:|---:|
+| Normal | GARCH | (1,1) | ARX(1,1) | 72.5910 | -133.1821 | -105.9446 |
+| Normal | GJR-GARCH | (2,1) | ARX(1,1) | 77.4869 | -136.9738 | -96.1175 |
+| Normal | EGARCH | (2,1) | ARX(1,1) | 73.8485 | -129.6969 | -88.8407 |
+| Student's $t$ | GARCH | (1,1) | ARX(1,1) | 97.7611 | -181.5223 | -149.7452 |
+| Student's $t$ | GJR-GARCH | (1,1) | ARX(1,1) | 100.1943 | -184.3886 | -148.0719 |
+| Student's $t$ | EGARCH | (1,1) | ARX(1,1) | 96.3321 | -176.6642 | -140.3475 |
+| Gaussian mixture | GARCH | (1,1) | ARX(1,1) | 99.6274 | -181.2549 | -140.3986 |
+| Gaussian mixture | GJR-GARCH | (1,1) | ARX(1,1) | 102.2136 | <span style="color:red">-184.4273</span> | -139.0314 |
+| Gaussian mixture | EGARCH | (1,1) | ARX(1,1) | 99.3683 | -178.7365 | -133.3407 |
+
+No model selected by AIC uses the Constant mean, so excluding it leaves the AIC selection unchanged.
 
 **Table 3: Model selection by BIC: GARCH vs GJR vs EGARCH**
 
-| Distribution | GARCH Mean | GARCH Vol | GARCH BIC | GJR Mean | GJR Vol | GJR BIC | EGARCH Mean | EGARCH Vol | EGARCH BIC |
-|---|---|---|---:|---|---|---:|---|---|---:|
-| Normal | ARX(1,1) | (1,1) | -105.9446 | ARX(1,1) | (1,1) | -102.6268 | ARX(1,1) | (2,1) | -88.8407 |
-| Student's $t$ | ARX(1,1) | (1,1) | <span style="color:red">-149.7452</span> | ARX(1,1) | (1,1) | -148.0719 | ARX(1,1) | (1,1) | -140.3475 |
-| Gaussian mixture | ARX(1,1) | (1,1) | -140.3986 | ARX(1,1) | (1,1) | -139.0314 | ARX(1,1) | (1,1) | -133.3407 |
+| Distribution | Family | Order | Mean | LogLik | AIC | BIC |
+|---|---|---|---|---:|---:|---:|
+| Normal | GARCH | (1,1) | ARX(1,1) | 72.5910 | -133.1821 | -105.9446 |
+| Normal | GJR-GARCH | (1,1) | ARX(1,1) | 74.2020 | -134.4039 | -102.6268 |
+| Normal | EGARCH | (2,1) | ARX(1,1) | 73.8485 | -129.6969 | -88.8407 |
+| Student's $t$ | GARCH | (1,1) | ARX(1,1) | 97.7611 | -181.5223 | <span style="color:red">-149.7452</span> |
+| Student's $t$ | GJR-GARCH | (1,1) | ARX(1,1) | 100.1943 | -184.3886 | -148.0719 |
+| Student's $t$ | EGARCH | (1,1) | ARX(1,1) | 96.3321 | -176.6642 | -140.3475 |
+| Gaussian mixture | GARCH | (1,1) | ARX(1,1) | 99.6274 | -181.2549 | -140.3986 |
+| Gaussian mixture | GJR-GARCH | (1,1) | ARX(1,1) | 102.2136 | -184.4273 | -139.0314 |
+| Gaussian mixture | EGARCH | (1,1) | ARX(1,1) | 99.3683 | -178.7365 | -133.3407 |
 
-Table 4 repeats the BIC selection over the ARX mean processes only; the Constant mean is excluded from the candidates. Because Table 3 selects no Constant-mean model, Table 4 coincides with Table 3.
-
-**Table 4: Model selection by BIC, excluding the Constant mean: GARCH vs GJR vs EGARCH**
-
-| Distribution | GARCH Mean | GARCH Vol | GARCH BIC | GJR Mean | GJR Vol | GJR BIC | EGARCH Mean | EGARCH Vol | EGARCH BIC |
-|---|---|---|---:|---|---|---:|---|---|---:|
-| Normal | ARX(1,1) | (1,1) | -105.9446 | ARX(1,1) | (1,1) | -102.6268 | ARX(1,1) | (2,1) | -88.8407 |
-| Student's $t$ | ARX(1,1) | (1,1) | <span style="color:red">-149.7452</span> | ARX(1,1) | (1,1) | -148.0719 | ARX(1,1) | (1,1) | -140.3475 |
-| Gaussian mixture | ARX(1,1) | (1,1) | -140.3986 | ARX(1,1) | (1,1) | -139.0314 | ARX(1,1) | (1,1) | -133.3407 |
+No model selected by BIC uses the Constant mean, so excluding it leaves the BIC selection unchanged.
 
 ## All Model Results
 
 | Distribution | Mean Process | Volatility Process | Best LogLik | AIC | BIC |
 |---|---|---|---:|---:|---:|
+| Normal | Zero | GARCH(1,1) | -321.3718 | 648.7436 | 662.3623 |
+| Normal | Zero | GARCH(1,2) | -317.5748 | 643.1497 | 661.3080 |
+| Normal | Zero | GARCH(2,1) | -321.3718 | 650.7436 | 668.9019 |
+| Normal | Zero | GARCH(2,2) | -317.5748 | 645.1497 | 667.8476 |
+| Normal | Zero | GJR-GARCH(1,1) | -321.3708 | 650.7416 | 668.9000 |
+| Normal | Zero | GJR-GARCH(1,2) | -317.5742 | 645.1484 | 667.8464 |
+| Normal | Zero | GJR-GARCH(2,1) | -321.3708 | 654.7416 | 681.9791 |
+| Normal | Zero | GJR-GARCH(2,2) | -317.5742 | 649.1484 | 680.9255 |
+| Normal | Zero | EGARCH(1,1) | -324.2590 | 656.5181 | 674.6764 |
+| Normal | Zero | EGARCH(1,2) | -320.4916 | 650.9831 | 673.6811 |
+| Normal | Zero | EGARCH(2,1) | -319.1805 | 650.3610 | 677.5985 |
+| Normal | Zero | EGARCH(2,2) | -319.0733 | 652.1467 | 683.9238 |
 | Normal | Constant | GARCH(1,1) | 19.6528 | -33.3056 | -19.6868 |
 | Normal | Constant | GARCH(1,2) | 21.0226 | -34.0452 | -15.8868 |
 | Normal | Constant | GARCH(2,1) | 19.6528 | -31.3056 | -13.1472 |
@@ -158,6 +178,18 @@ Table 4 repeats the BIC selection over the ARX mean processes only; the Constant
 | Normal | ARX(2,2) | EGARCH(1,2) | 67.9676 | -115.9353 | -70.5394 |
 | Normal | ARX(2,2) | EGARCH(2,1) | 75.1030 | -128.2061 | -78.2706 |
 | Normal | ARX(2,2) | EGARCH(2,2) | 75.1030 | -126.2061 | -71.7310 |
+| Student's $t$ | Zero | GARCH(1,1) | -321.5206 | 651.0412 | 669.1996 |
+| Student's $t$ | Zero | GARCH(1,2) | -317.7082 | 645.4164 | 668.1143 |
+| Student's $t$ | Zero | GARCH(2,1) | -321.5206 | 653.0412 | 675.7392 |
+| Student's $t$ | Zero | GARCH(2,2) | -317.7082 | 647.4164 | 674.6539 |
+| Student's $t$ | Zero | GJR-GARCH(1,1) | -321.5202 | 653.0404 | 675.7383 |
+| Student's $t$ | Zero | GJR-GARCH(1,2) | -317.7072 | 647.4145 | 674.6520 |
+| Student's $t$ | Zero | GJR-GARCH(2,1) | -321.5202 | 657.0404 | 688.8175 |
+| Student's $t$ | Zero | GJR-GARCH(2,2) | -317.7072 | 651.4145 | 687.7312 |
+| Student's $t$ | Zero | EGARCH(1,1) | -324.3608 | 658.7215 | 681.4195 |
+| Student's $t$ | Zero | EGARCH(1,2) | -320.5597 | 653.1194 | 680.3569 |
+| Student's $t$ | Zero | EGARCH(2,1) | -319.2675 | 652.5350 | 684.3121 |
+| Student's $t$ | Zero | EGARCH(2,2) | -319.1568 | 654.3136 | 690.6303 |
 | Student's $t$ | Constant | GARCH(1,1) | 37.5723 | -67.1445 | -48.9862 |
 | Student's $t$ | Constant | GARCH(1,2) | 38.5614 | -67.1228 | -44.4249 |
 | Student's $t$ | Constant | GARCH(2,1) | 37.5723 | -65.1445 | -42.4466 |
@@ -230,6 +262,18 @@ Table 4 repeats the BIC selection over the ARX mean processes only; the Constant
 | Student's $t$ | ARX(2,2) | EGARCH(1,2) | 97.2838 | -172.5675 | -122.6321 |
 | Student's $t$ | ARX(2,2) | EGARCH(2,1) | 99.0761 | -174.1522 | -119.6772 |
 | Student's $t$ | ARX(2,2) | EGARCH(2,2) | 100.0842 | -174.1684 | -115.1538 |
+| Gaussian mixture | Zero | GARCH(1,1) | -321.3716 | 654.7432 | 681.9807 |
+| Gaussian mixture | Zero | GARCH(1,2) | -317.5736 | 649.1471 | 680.9242 |
+| Gaussian mixture | Zero | GARCH(2,1) | -321.3717 | 656.7433 | 688.5204 |
+| Gaussian mixture | Zero | GARCH(2,2) | -317.5748 | 651.1496 | 687.4663 |
+| Gaussian mixture | Zero | GJR-GARCH(1,1) | -321.3708 | 656.7416 | 688.5187 |
+| Gaussian mixture | Zero | GJR-GARCH(1,2) | -317.5742 | 651.1484 | 687.4650 |
+| Gaussian mixture | Zero | GJR-GARCH(2,1) | -321.3708 | 660.7416 | 701.5978 |
+| Gaussian mixture | Zero | GJR-GARCH(2,2) | -317.5744 | 655.1487 | 700.5446 |
+| Gaussian mixture | Zero | EGARCH(1,1) | -306.8692 | 627.7384 | 659.5155 |
+| Gaussian mixture | Zero | EGARCH(1,2) | -320.1259 | 656.2517 | 692.5684 |
+| Gaussian mixture | Zero | EGARCH(2,1) | -318.7658 | 655.5317 | 696.3879 |
+| Gaussian mixture | Zero | EGARCH(2,2) | -318.7216 | 657.4433 | 702.8391 |
 | Gaussian mixture | Constant | GARCH(1,1) | 39.4976 | -66.9951 | -39.7576 |
 | Gaussian mixture | Constant | GARCH(1,2) | 40.9181 | -67.8363 | -36.0592 |
 | Gaussian mixture | Constant | GARCH(2,1) | 39.4976 | -64.9951 | -33.2180 |
@@ -305,8 +349,8 @@ Table 4 repeats the BIC selection over the ARX mean processes only; the Constant
 
 ## Best Models by Criterion and Volatility Family
 
-For each criterion and each volatility family, the selected model is the best across mean-process choices, orders, and distributions using stable & successful fits.
-The main result tables contain 216 reported model combinations.
+For each criterion and each volatility family, the selected model is the best across mean-process choices, orders, and distributions using stable & successful fits. Each criterion is followed by the selections with the Constant mean excluded, for the families whose selected model changes.
+The main result tables contain 252 reported model combinations.
 
 ### AIC
 
@@ -448,6 +492,10 @@ Distribution parameters:
 | $\mu_1$ | 0.0096 | 0.0330 | 0.2916 | 0.7706 |
 | $\sigma_1^2$ | 0.5493 | 0.0654 | 8.3988 | 0.0000 |
 
+### AIC, excluding the Constant mean
+
+None of the AIC-selected models above uses the Constant mean; excluding it leaves them unchanged.
+
 ### BIC
 
 #### GARCH
@@ -573,5 +621,9 @@ Distribution parameters:
 | $\gamma_1$ | 0.0628 | 0.0401 | 1.5680 | 0.1169 |
 | $\beta_1$ | 0.8904 | 0.0493 | 18.0473 | 0.0000 |
 | $\nu$ | 4.7151 | 0.7452 | 6.3272 | 0.0000 |
+
+### BIC, excluding the Constant mean
+
+None of the BIC-selected models above uses the Constant mean; excluding it leaves them unchanged.
 
 

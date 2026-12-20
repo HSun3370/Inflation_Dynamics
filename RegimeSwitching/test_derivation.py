@@ -7,6 +7,9 @@ import estimate_regime_switching_models as rs
 from audit_derivation import forward_backward, model_inputs, check_sharing
 from test_estimation_methodology import synthetic_data
 
+# Zero is appended last to the menu (2026-11-29), so select ARX(2,2) by name.
+ARX22 = next(m for m in rs.mean_processes() if m.name == 'ARX(2,2)')
+
 
 def enumerate_paths(densities, transition, initial):
     n, k = densities.shape
@@ -25,9 +28,9 @@ def enumerate_paths(densities, transition, initial):
 class DerivationTests(unittest.TestCase):
     def test_every_block_configuration_matches_exhaustive_path_sums(self):
         specs, _ = rs.build_model_specs()
-        self.assertEqual(len(specs), 17)
+        self.assertEqual(len(specs), 19)
         self.assertTrue(all(s.switch_spec.switching_distribution for s in specs))
-        mean = rs.mean_processes()[-1]
+        mean = ARX22
         # Illustrative restrictions, deliberately outside the production menu.
         specs += [rs.ModelSpec(mean, 'Normal', rs.SwitchingSpec(k, True, False, False))
                   for k in [2,3]]
@@ -63,7 +66,7 @@ class DerivationTests(unittest.TestCase):
                     np.testing.assert_allclose(ref['R'][t],prefix[-1],atol=2e-12)
 
     def test_arx22_block_split_preserves_filter_and_smoother(self):
-        spec=rs.ModelSpec(rs.mean_processes()[-1],'Normal',rs.SwitchingSpec(2,True,False))
+        spec=rs.ModelSpec(ARX22,'Normal',rs.SwitchingSpec(2,True,False))
         data=synthetic_data(20)
         model,_,_=rs.build_model(data,spec)
         params=model.start_params.copy()
@@ -92,7 +95,7 @@ class DerivationTests(unittest.TestCase):
         self.assertAlmostEqual(ref['loglike'],density[:,0].sum())
 
     def test_joint_em_variance_updates_follow_smoothed_weight_formula(self):
-        mean=rs.mean_processes()[-1]
+        mean=ARX22
         for switch_variance in [True,False]:
             for switch_ar,switch_spf in [(False,False),(True,False),(True,True)]:
                 spec=rs.ModelSpec(mean,'Normal',rs.SwitchingSpec(2,switch_ar,switch_spf,switch_variance))

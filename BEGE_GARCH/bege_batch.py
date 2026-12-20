@@ -15,8 +15,14 @@ from BEGE_GARCH.full_restrictions import (
 )
 
 
-MEAN_TYPES = ["constant", "ARX(1,0)", "ARX(1,1)", "ARX(2,0)", "ARX(2,1)", "ARX(2,2)"]
+MEAN_TYPES = ["zero", "constant", "ARX(1,0)", "ARX(1,1)", "ARX(2,0)", "ARX(2,1)", "ARX(2,2)"]
+# "zero" (added 2026-11-29) has no conditional mean: inflation itself is the residual,
+# pi_{t+1} = u_{t+1}. "constant" anchors the mean at SPF_t, so its residual is pi - SPF.
+# Neither has mean parameters; the BEGE estimators treat both through their "constant"
+# branch, which takes the supplied series as the residual (see estimator_mean_type).
+ESTIMATOR_MEAN_TYPE = {"zero": "constant"}
 MEAN_PARAM_NAMES = {
+    "zero": [],
     "constant": [],
     "ARX(1,0)": ["c", "rho_1"],
     "ARX(1,1)": ["c", "rho_1", "phi_1"],
@@ -25,7 +31,8 @@ MEAN_PARAM_NAMES = {
     "ARX(2,2)": ["c", "rho_1", "rho_2", "phi_1", "phi_2"],
 }
 REPORT_DROP_COLUMNS = {"message"}
-DRAW_FILE_RE = re.compile(r"draw_(\d+)\.csv$")
+# Seed files: draw_<seed>.csv, or draw_<seed>_<means>.csv for a run restricted by BEGE_MEAN_TYPES.
+DRAW_FILE_RE = re.compile(r"draw_(\d+)(?:_[A-Za-z0-9]+)?\.csv$")
 DEFAULT_HIGH_SHAPE_REFERENCE = 200.0
 IMPLAUSIBLY_HIGH_LOGLIK_THRESHOLD = -150.0
 BEST_MODELS_PER_REPORT = 1
@@ -50,6 +57,7 @@ PATH_QUANTILE_PREFIXES = (
     "selection_cond_excess_kurtosis",
 )
 MEAN_FILE_STEMS = {
+    "zero": "zero",
     "constant": "constant",
     "ARX(1,0)": "ARX_1_0",
     "ARX(1,1)": "ARX_1_1",
@@ -257,6 +265,7 @@ def build_model_specs(df: pd.DataFrame, include_arx22: bool) -> list[dict]:
     }
 
     specs = [
+        {"mean_type": "zero", "Y": df["Inflation"].to_numpy(dtype=float), "X": None},
         {"mean_type": "constant", "Y": df["SPF_shock"].to_numpy(dtype=float), "X": None},
         {"mean_type": "ARX(1,0)", "Y": df["Inflation"].to_numpy(dtype=float), "X": x_arx10},
         {"mean_type": "ARX(1,1)", "Y": df["Inflation"].to_numpy(dtype=float), "X": x_arx11},
@@ -356,7 +365,7 @@ def run_seed_estimation(
         print(f"[WARN] Effective sample length is {len(df)} (expected {expected_nobs}).")
 
     require_columns(df, ["Inflation", "SPF", "SPF_shock"], model_label)
-    specs = build_model_specs(df, include_arx22=include_arx22)
+    specs = restrict_specs(build_model_specs(df, include_arx22=include_arx22))
 
     total_starts = len(specs) * n_draws * n_starts
     print(f"Data: {effective_sample_path(project_root)} ({data_frequency()}, {len(df)} observations).")
@@ -367,7 +376,7 @@ def run_seed_estimation(
     )
 
     all_rows: list[dict] = []
-    out_file = raw_dir / f"draw_{seed:03d}.csv"
+    out_file = raw_dir / seed_output_name(seed)
     for spec in specs:
         mean_type = spec["mean_type"]
         print(f"Estimating mean_type={mean_type} with {n_draws} draws...")
@@ -378,7 +387,7 @@ def run_seed_estimation(
                 result = estimator(
                     Y=spec["Y"],
                     X=spec["X"],
-                    mean_type=mean_type,
+                    mean_type=estimator_mean_type(mean_type),
                     n_starts=n_starts,
                     maxiter=maxiter,
                     tol=tol,
@@ -417,6 +426,49 @@ def run_seed_estimation(
 
     save_seed_csv(all_rows, out_file)
     print(f"Saved completed seed results to: {out_file}")
+
+
+def estimator_mean_type(mean_type: str) -> str:
+    """Mean type passed to the BEGE estimators and residual functions.
+
+    The estimators' "constant" branch has no mean parameters and uses the supplied series
+    as the residual, which is exactly the zero-mean model when that series is inflation.
+    """
+    return ESTIMATOR_MEAN_TYPE.get(mean_type, mean_type)
+
+
+def selected_mean_types() -> list[str] | None:
+    """Mean processes a seed job estimates, from BEGE_MEAN_TYPES (comma separated).
+
+    Unset means all of them. A restricted run writes draw_<seed>_<means>.csv, so it never
+    overwrites the seed files of the full search; the collector merges both.
+    """
+    raw = os.environ.get("BEGE_MEAN_TYPES", "").strip()
+    if not raw:
+        return None
+    means = [m.strip() for m in raw.split(",") if m.strip()]
+    unknown = [m for m in means if m not in MEAN_PARAM_NAMES]
+    if unknown:
+        raise ValueError(f"BEGE_MEAN_TYPES has unknown mean processes: {unknown}")
+    return means
+
+
+def seed_output_name(seed: int) -> str:
+    means = selected_mean_types()
+    if means is None:
+        return f"draw_{seed:03d}.csv"
+    return f"draw_{seed:03d}_{'_'.join(mean_file_stem(m).replace('_', '') for m in means)}.csv"
+
+
+def restrict_specs(specs: list[dict]) -> list[dict]:
+    means = selected_mean_types()
+    if means is None:
+        return specs
+    kept = [spec for spec in specs if spec["mean_type"] in means]
+    missing = set(means) - {spec["mean_type"] for spec in kept}
+    if missing:
+        raise ValueError(f"BEGE_MEAN_TYPES requests mean processes this runner does not build: {sorted(missing)}")
+    return kept
 
 
 def format_value(val: float) -> str:
@@ -619,7 +671,7 @@ def _mean_residuals_from_row(row: pd.Series, specs_by_mean: dict[str, dict]) -> 
         raise ValueError(f"Missing finite mean parameters for {mean_type}.")
 
     spec = specs_by_mean[mean_type]
-    return _make_residual_function(spec["Y"], spec["X"], mean_type)(params)
+    return _make_residual_function(spec["Y"], spec["X"], estimator_mean_type(mean_type))(params)
 
 
 def _selection_metrics_for_row(
@@ -813,7 +865,7 @@ def _bounds_for_row(spec: dict, mean_type: str, model_family: str) -> list[tuple
     ymin = float(np.min(y))
     ymax = float(np.max(y))
 
-    if mean_type == "constant":
+    if mean_type in ("zero", "constant"):
         bounds_mean: list[tuple[float | None, float | None]] = []
     elif mean_type == "ARX(1,0)":
         bounds_mean = [(ymin, ymax), (-1.0, 1.0)]
@@ -1109,7 +1161,7 @@ def _constraints_ok_for_theta(theta: np.ndarray, *, mean_type: str, model_family
 
 def _mean_stationarity_ok(theta: np.ndarray, mean_type: str) -> bool:
     theta = np.asarray(theta, dtype=float)
-    if mean_type == "constant":
+    if mean_type in ("zero", "constant"):
         return True
     if mean_type in {"ARX(1,0)", "ARX(1,1)"}:
         if theta.size < 2 or not np.isfinite(theta[1]):
@@ -1137,7 +1189,7 @@ def _row_likelihood_functions(
     from BEGE_GARCH.BEGE_GARCH import _make_residual_function
     from BEGE_GARCH.BEGE_Density.BEGE_density import BEGE_log_density
 
-    residual_function = _make_residual_function(spec["Y"], spec["X"], mean_type)
+    residual_function = _make_residual_function(spec["Y"], spec["X"], estimator_mean_type(mean_type))
     n_obs = int(np.asarray(spec["Y"], dtype=float).shape[0])
     num_m = len(MEAN_PARAM_NAMES[mean_type])
 
@@ -1688,6 +1740,14 @@ def _signed_terms(lines: list[str]) -> list[str]:
 
 def _mean_equation(row: dict) -> list[str]:
     mean_type = row["mean_type"]
+    if mean_type == "zero":
+        return [
+            "$$",
+            r"\pi_{t+1} = u_{t+1}",
+            "$$",
+            "",
+            "No conditional mean: inflation itself is the residual.",
+        ]
     if mean_type == "constant":
         return [
             "$$",

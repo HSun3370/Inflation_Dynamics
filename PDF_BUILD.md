@@ -1,8 +1,11 @@
 # Building the econometric report
 
 Run `python3 scripts/build_report.py` from the repository root, with `myst`
-and `typst` on `PATH`. The command rebuilds `Inflation-Dynamics.pdf` and the
-online appendix without running estimation or refreshing the data.
+and `typst` on `PATH`. The command rebuilds `Inflation-Dynamics.pdf` without
+running estimation or refreshing the data. The PDF is self-contained: since
+2026-11-25 (user request, following the advisor's note that the online appendix
+was not available to him) it has no online appendix and links to no repository
+files; only the two public data sources are linked.
 
 Set `REPORT_DATE=YYYY-MM-DD` when an explicit report date is needed, for
 example when the build server's UTC date differs from the reader's local date.
@@ -34,16 +37,15 @@ spans the full table width. The footer shows the current page number.
 Use this builder for the report PDF; a direct `myst build --pdf` in the
 repository root exports the original computational documentation.
 
-The PDF presents four mean processes: Constant, ARX(1,1), ARX(2,1), and
-ARX(2,2). At the user's request on 2026-11-14, the pure autoregressions
+The PDF presents five mean processes: Zero (no conditional mean, added
+2026-11-29), Constant, ARX(1,1), ARX(2,1), and ARX(2,2). At the user's request on 2026-11-14, the pure autoregressions
 ARX(1,0) and ARX(2,0) were archived from the report. Their prior discussion
 and results are preserved in `Archive/PureAR_20261114/`, and estimation code
 and saved results remain intact. `scripts/report_scope.py` removes these
 models from the report text and adjusts the displayed counts. The GARCH
-online tables, `OnlineAppendix/GARCH_Results_Quarterly.md` and
-`OnlineAppendix/GARCH_Results_Monthly.md`, contain only the 144 combinations
-covered by the report. BEGE count summaries use the four included means'
-saved diagnostics, and their links list only those four mean processes.
+tables in Appendix A contain only the 180 combinations covered by the report,
+and the builder stops if this scoping would drop a row from a GARCH selection
+table. The BEGE model selection compares only the five report means.
 
 The advisor's revision responses are maintained in
 `RevisionResponses/responses.json`. `scripts/report_revision_notes.py` inserts
@@ -75,10 +77,7 @@ and the subsequent joint MLE. The PDF omits the implementation audit and all
 regime-switching moment sections, tables, and plots; the source notes retain them.
 
 Presentation-only transformations in `scripts/report_editorial.py` shorten repeated
-result introductions, reshape wide GARCH comparison panels into one row per
-distribution and family (columns Distribution, Family, Order, Mean, criterion, so
-that Family and Order together name the volatility specification), and wrap long fitted
-equations. The BEGE path tables label the third and fourth conditional cumulants
+result introductions, drop table numbers, and wrap long fitted equations. The BEGE path tables label the third and fourth conditional cumulants
 $\kappa_{3,t}$ and $\kappa_{4,t}$; these are not standardized skewness and kurtosis.
 The OLS criteria retain their saved parameter-count convention, with the adjustment
 for cross-model comparison stated beside the OLS results.
@@ -89,37 +88,64 @@ The monthly results refer to these shared specifications. The quarterly Estimati
 the random-start table (parameter bounds and draw distributions) from the
 *Parameter Ranges and Random Starts* section of the quarterly results file; the
 monthly Estimation subsection lists its own $\bar v$ values and refers to it. The All Model Results
-table of each GARCH model-selection report (every model combination) is not
-printed; the section links to that table in the results file on GitHub
-(`main` branch).
+table of each GARCH model-selection report (every model combination) is moved
+to Appendix A; the section refers to it there.
 
 The abstract states which model has the lowest quarterly AIC and BIC. That
 sentence is written by hand; recheck it with `python ModelComparison/compare_models.py`
 (project Python environment, writes `ModelComparison/model_ranking_<frequency>.csv`)
 whenever collected results change.
 
-Each BEGE best-model summary (quarterly and monthly, every specification) replaces
-its CSV list with links to the stored random-search results on GitHub (`main`
-branch): `all_estimations.csv` (every saved result, the best of 25 optimizations), the per-mean
-files in `by_mean/`, `selection_diagnostics.csv`,
-`path_quantile_diagnostics.csv`, and `best_loglik_with_se.csv`. The build stops
-if any of these files is missing. The links resolve only after the files are
-pushed. The BEGE *Estimation and Random Starts* section states only the search
+## Model selection without the Constant mean
+
+The Constant mean ($\hat\pi_{t+1}=SPF_t$, no estimated mean coefficients) is
+rejected by the OLS regressions. At the advisor's request (2026-11-25), every
+model selection in the report is also given with it excluded from the
+candidates; it stays in the estimation menu. The GARCH model-selection reports
+(`GARCH/estimate_garch_results.py`, rebuilt with `--report-only`) give, for AIC
+and BIC, one row per distribution and family with LogLik, AIC, and BIC, followed
+by the Constant-excluded table when the selection changes; the best models by
+criterion and family are followed by the Constant-excluded selections for the
+families that change. The regime-switching results table
+(`RegimeSwitching/estimate_regime_switching_models.py`, `build_results_markdown`)
+ends with the AIC- and BIC-selected specifications with and without the Constant
+mean.
+
+## BEGE results
+
+The report prints the cross-specification BEGE comparison
+(`BEGE_GARCH/model_selection/README.md` and `README_monthly.md`, written by
+`BEGE_GARCH/model_selection/select_bege_models.py`) instead of the
+per-specification likelihood-best pages, which favored the richest mean
+(user decision 2026-11-25). For each frequency it tabulates the best admissible
+estimate of every specification and report mean with $k$, LogLik, AIC, and BIC;
+reports the AIC- and BIC-selected models, over all means and with the Constant
+mean excluded; and prints the parameters, standard errors, equations, and path
+quantiles of each distinct selected model. Standard errors are computed only for
+these models. Rerun the script after any BEGE collection. The per-specification
+pages remain in the specification folders. The builder stops if one of them is
+added to the export list. The BEGE *Estimation and Random Starts* section states only the search
 size (10,000 starts, saving the best of every 25 optimizations); the job and
 draw layout stays in `BEGE_GARCH/README.md`. Its parameter table omits the
 log-shape cap row and the notes below the table (the lead-in defines the
 mean-start symbols instead), and the Standard Errors subsection describes the
 rough standard errors in one sentence; the README keeps all of these details.
 
-## Online appendix
+## Appendices
 
-The BEGE density evaluation (`BEGE_GARCH/BEGE_Density/BEGE_Density.md`) is
-published as the online appendix `OnlineAppendix/BEGE_Density_Evaluation.md`
-instead of a report section. The Density Evaluation subsection of the BEGE
-section links to it on GitHub (`main` branch); the link resolves only after the
-appendix file is pushed. The file is generated, so do not edit it by hand. It is
-GitHub-flavoured Markdown for reading on GitHub, not a Jupyter Book page, so it
-deliberately omits the Typst preamble.
+The appendices follow the BEGE results, start on a new page, and are lettered
+(Appendix A, A.1, ...).
+
+- **Appendix A** (generated in the staging area from the two GARCH reports)
+  lists the log likelihood, AIC, and BIC of every GARCH-family combination,
+  quarterly and monthly. The GARCH sections link to it.
+- **Appendix B** is the BEGE density evaluation
+  (`BEGE_GARCH/BEGE_Density/BEGE_Density.md`), which must remain the last
+  article in `myst.yml`. The Density Evaluation subsection of the BEGE section
+  links to it. Its benchmarks use the older 215-observation sample.
+
+The former `OnlineAppendix/` folder was removed on 2026-11-25; its contents
+are these two appendices.
 
 The symmetric-p/full-n and positive-only-p/full-n result pages (both frequencies)
 and their comparison were withdrawn from the PDF at the user's request on

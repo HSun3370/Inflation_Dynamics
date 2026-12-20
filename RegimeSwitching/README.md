@@ -13,375 +13,341 @@ mean processes below.
 
 ## Model Specification
 
-I illustrate the algebra with a **two-regime ARX(2,2) model**. The
-intercept, AR coefficients, and innovation standard deviation switch
-across regimes; the SPF coefficients are shared.
+**The parameters of the equation for $\pi_{t+1}$ depend on the regime at
+$t+1$.** With two regimes, $S_{t+1}\in\{0,1\}$, the ARX(1,1) model is
 
-**Specify the observation equation and identify the shared coefficients.**
+$$
+\pi_{t+1}=\alpha_0+\alpha_1S_{t+1}
++\left[\rho_0+\rho_1S_{t+1}\right]\pi_t
++\phi\,SPF_t+\sigma(S_{t+1})\,z_{t+1}.
+$$
+
+Here $\pi_t$ is inflation, $SPF_t$ is the professional forecast of
+$\pi_{t+1}$ available at $t$, and the shocks $z_{t+1}$ are independent
+standard normals, independent of the regime process. In regime 0 the
+intercept and AR coefficient are $\alpha_0$ and $\rho_0$; in regime 1 they
+are $\alpha_0+\alpha_1$ and $\rho_0+\rho_1$. The volatility $\sigma(S_{t+1})$
+is $\sigma(0)$ or $\sigma(1)$. In this example the SPF coefficient $\phi$ is
+common to both regimes.
+
+**Timing.** All parameters of the equation for $\pi_{t+1}$, including its
+volatility, are those of $S_{t+1}$, the regime in effect when $\pi_{t+1}$ is
+realized. The regressors $\pi_t$ and $SPF_t$ are known at $t$; the regime
+$S_{t+1}$ is not, because it is drawn from the transition probabilities
+given $S_t$. Conditional on the current regime, the mean and variance of
+$\pi_{t+1}$ therefore average over the regime at $t+1$, and the variance
+contains a jump term from the difference between regime means (see
+Conditional Mean and Variance below). Every reported estimate uses this
+timing. Earlier versions of this report denoted the same regime by $Z_t$,
+defined as the regime that generates $\pi_{t+1}$; only the notation has
+changed. An independent implementation of the likelihood recursion below
+reproduces the log likelihood of every reported specification, at both
+frequencies, to within $10^{-11}$.
+
+### General Specification
+
+With $K$ regimes, $S_{t+1}\in\{0,1,\ldots,K-1\}$. Let
+$I_t=\{\pi_t,\pi_{t-1},\ldots;\,SPF_t,SPF_{t-1},\ldots\}$ be the information
+observed at $t$, and let $\mu_{t+1}(s)=E[\pi_{t+1}\mid S_{t+1}=s,I_t]$ be the
+mean of $\pi_{t+1}$ in regime $s$. For ARX(2,2),
 
 $$
 \begin{aligned}
-\text{Regime 1:}\quad
-\pi_{t+1}&=c_1+\rho_{1,1}\pi_t+\rho_{2,1}\pi_{t-1}
-+\phi_1SPF_t+\phi_2SPF_{t-1}+\sigma_1z_{t+1},\\
-\text{Regime 2:}\quad
-\pi_{t+1}&=c_2+\rho_{1,2}\pi_t+\rho_{2,2}\pi_{t-1}
-+\phi_1SPF_t+\phi_2SPF_{t-1}+\sigma_2z_{t+1}.
+\pi_{t+1}&=\mu_{t+1}(S_{t+1})+\sigma(S_{t+1})\,z_{t+1},\\
+\mu_{t+1}(s)&=\alpha(s)+\rho_1(s)\,\pi_t+\rho_2(s)\,\pi_{t-1}
++\phi_1(s)\,SPF_t+\phi_2(s)\,SPF_{t-1}.
 \end{aligned}
 $$
 
-Here $\pi_t$ is inflation, $SPF_t$ is its next-period forecast available
-at $t$, and $SPF_{t-1}$ is the preceding forecast. The shocks $z_{t+1}$
-are independent standard normals, independent of regime transitions,
-and $\sigma_i>0$. In $\rho_{\ell,i}$, $\ell$ indexes the lag and $i$ the
-regime. The same estimated $\phi_1,\phi_2$ enter both equations.
-
-### Observed Regressors and Coefficients
-
-**Collect the observed inputs in $X_t$ and write the conditional mean as $\mathbb{D}_iX_t$.**
-
-For the example,
-
-$$
-X_t=\begin{pmatrix}1\\\pi_t\\\pi_{t-1}\\SPF_t\\SPF_{t-1}\end{pmatrix},\qquad
-\mathbb{D}_i=(c_i,\rho_{1,i},\rho_{2,i},\phi_1,\phi_2).
-$$
-
-Let $\mathcal{F}_t$ denote the observed history and forecast information
-available before $\pi_{t+1}$. Conditional on regime $i$,
-
-$$
-\boldsymbol{\pi_{t+1}=\mathbb{D}_iX_t+\sigma_iz_{t+1}},\qquad
-\boldsymbol{\hat{\pi}_{t+1}(i)
-=E[\pi_{t+1}\mid\mathcal{F}_t,Z_t=e_i]=\mathbb{D}_iX_t}.
-$$
-
-### Hidden Regime and Its Probabilities
-
-**Represent the regime by an indicator vector; its conditional expectation is a probability vector.**
-
-Set $Z_t=e_i$ when regime $i$ generates $\pi_{t+1}$. For two regimes,
-
-$$
-e_1=\begin{pmatrix}1\\0\end{pmatrix},\qquad
- e_2=\begin{pmatrix}0\\1\end{pmatrix}.
-$$
-
-For $K$ regimes, $e_i$ is a $K$-dimensional column vector with a one in position $i$ and zeros elsewhere. Thus,
-for any conditioning information $\mathcal{I}$,
-
-$$
-\boldsymbol{E[Z_t\mid\mathcal{I}]
-=\operatorname{vec}\{\Pr(Z_t=e_i\mid\mathcal{I})\}_{i=1}^{K}}.
-$$
-
-Each entry is the probability of the corresponding regime; the entries
-are nonnegative and sum to one. Uppercase $Z_t$ is the hidden regime;
-lowercase $z_{t+1}$ is the Gaussian shock.
-
-**Specify transitions between regimes and distinguish predicted from smoothed probabilities.**
-
-$$
-\boldsymbol{p_{ij}=\Pr(Z_{t+1}=e_j\mid Z_t=e_i)},\qquad
-\mathbb{P}=\begin{pmatrix}p_{11}&1-p_{11}\\1-p_{22}&p_{22}\end{pmatrix}.
-$$
-
-A prime denotes transpose; $\operatorname{diag}(v)$ places the entries of a vector $v$ on the diagonal, and $\mathbf{1}_K$ is the $K$-vector of ones. Rows of $\mathbb{P}$ index the current regime and sum to one. The same regime governs
-all switching coefficients and the variance. Conditional on $Z_t$ and
-$X_t$, the next regime and the current inflation observation are independent.
-
-The predicted vector $Q_t=E[Z_t\mid\mathcal{F}_t]$ is measured before
-observing $\pi_{t+1}$; the smoothed vector
-$\widetilde{Q}_t=E[Z_t\mid\mathcal{F}_T]$ uses the full sample.
-For ARX(2,2), their two entries refer to the two equations above.
-Expected inflation is $\hat{\pi}_{t+1}=\sum_iQ_{i,t}\hat{\pi}_{t+1}(i)$.
-The recursions below use this example and extend to $K$ regimes.
-
-In the code's observation-date convention this same regime is called
-$s_{t+1}$, so $Z_t=e_{s_{t+1}}$. This is a change of index, with no change
-in the model or likelihood. The correspondence is summarized below.
-
-| Notation | Two-regime ARX(2,2) meaning |
-| --- | --- |
-| $X_t$ | $(1,\pi_t,\pi_{t-1},SPF_t,SPF_{t-1})'$ |
-| $\mathbb{D}_i$ | Coefficient row $(c_i,\rho_{1,i},\rho_{2,i},\phi_1,\phi_2)$ with common SPF coefficients |
-| $\hat{\pi}_{t+1}(i)=\mathbb{D}_iX_t$ | Conditional mean from the displayed regime-$i$ equation |
-| $Z_t=e_i$ | Regime $i$ generates the observation $\pi_{t+1}$ |
-| $Q_{i,t}$ | Probability of that regime before observing $\pi_{t+1}$ |
-| $p_{ij}$ | Probability of moving from regime $i$ to regime $j$ |
+A coefficient written as a function of $s$ can take a different value in
+each regime; a coefficient shared by all regimes is written without the
+argument, for example $\phi_1$. The subscript of $\rho_\ell$ and $\phi_m$
+is the lag. ARX(2,1) omits $SPF_{t-1}$; ARX(1,1) also omits $\pi_{t-1}$, so
+its AR coefficient $\rho_1(s)$ is $\rho_0+\rho_1s$ in the notation of the
+two-regime example. In general, with two regimes every switching
+coefficient has the level-plus-shift form of the example: for instance
+$\alpha(s)=\alpha_0+\alpha_1s$ with $\alpha_0=\alpha(0)$ and
+$\alpha_1=\alpha(1)-\alpha(0)$. The results tables report the regime
+values $\alpha(s)$, $\rho_\ell(s)$, $\phi_m(s)$, and $\sigma(s)$.
 
 At the row for $\pi_{t+1}$, the forecast $SPF_t$ is stored in `SPF`;
-`SPF_lag_1` supplies $SPF_{t-1}$. The precomputed
-inflation-lag columns supply $\pi_t$ and $\pi_{t-1}$. No observations are
-removed to construct these lags.
+`SPF_lag_1` supplies $SPF_{t-1}$. The precomputed inflation-lag columns
+supply $\pi_t$ and $\pi_{t-1}$. No observations are removed to construct
+these lags. The estimator (statsmodels `MarkovRegression`) evaluates each
+row with the regime of the same row, which for the row of $\pi_{t+1}$ is
+$S_{t+1}$.
 
-The mean menu is Constant, ARX(1,1), ARX(2,1), and ARX(2,2).
-ARX(2,1) omits $SPF_{t-1}$; ARX(1,1) also omits $\pi_{t-1}$.
-Constant fixes the mean at $SPF_t$, so
-$\pi_{t+1}=SPF_t+\sigma_iz_{t+1}$ in regime $i$; it has no estimated
-mean coefficients. This is a conditional inflation regression: the
-observed SPF series is an input, and no separate law of motion or
-likelihood for SPF is estimated. Unlike the multivariate VAR example,
-there is no additional estimated state equation for $X_t$.
+**Estimated menu.** The mean processes are Zero, Constant, ARX(1,1),
+ARX(2,1), and ARX(2,2). The volatility $\sigma(S_{t+1})$ switches in every
+specification. With two regimes, the ARX mean switches in all coefficients,
+only in the intercept and AR coefficients (shared SPF coefficients), or in
+no coefficient. With three regimes, the latter two cases are estimated.
+Constant fixes $\mu_{t+1}(s)=SPF_t$ and Zero (added 2026-11-29) fixes
+$\mu_{t+1}(s)=0$; neither has estimated mean coefficients, so each
+contributes one specification, with switching volatility only, for each
+number of regimes. This gives $3\times5+2\times2=19$ specifications at each
+frequency. All switching parameters depend on the same regime $S_{t+1}$.
+Zero is listed last (R18 and R19), so the identifiers of the earlier
+specifications are unchanged. This is a conditional inflation regression:
+the observed SPF series is an input, and no separate law of motion or
+likelihood for SPF is estimated.
 
 ### Switching Selected Parameter Blocks
 
-All switching blocks use the **same** hidden regime $Z_t$. A block that
-is fixed across regimes still has estimated coefficients unless its values
-are explicitly anchored, as in Constant. Sharing is an equality restriction
-on parameters, not a separate estimation of each block.
+A block that is fixed across regimes still has estimated coefficients unless
+its values are explicitly anchored, as in Constant. Sharing is an equality
+restriction on parameters, not a separate estimation of each block.
 
-| Case | Restrictions | Regime density |
+| Case | Restrictions | Density of $\pi_{t+1}$ given $S_{t+1}=s$ |
 | --- | --- | --- |
-| Only variance switches | $\mathbb{D}_i=\mathbb{D}$; $\sigma_i$ can differ | $N(\mathbb{D} X_t,\sigma_i^2)$ |
-| Only the mean switches | $\mathbb{D}_i$ can differ; $\sigma_i=\sigma$ | $N(\mathbb{D}_iX_t,\sigma^2)$ |
-| Mean and variance switch | Both $\mathbb{D}_i$ and $\sigma_i$ can differ | $N(\mathbb{D}_iX_t,\sigma_i^2)$ |
-| Selected mean coefficients and variance switch | Selected columns of $\mathbb{D}_i$ are shared; $\sigma_i$ can differ | $N(\mathbb{D}_iX_t,\sigma_i^2)$ |
+| Only volatility switches | $\mu_{t+1}(s)=\mu_{t+1}$; $\sigma(s)$ can differ | $N(\mu_{t+1},\sigma(s)^2)$ |
+| Only the mean switches | $\mu_{t+1}(s)$ can differ; $\sigma(s)=\sigma$ | $N(\mu_{t+1}(s),\sigma^2)$ |
+| Mean and volatility switch | Both can differ | $N(\mu_{t+1}(s),\sigma(s)^2)$ |
+| Selected mean coefficients and volatility switch | Selected coefficients are shared; $\sigma(s)$ can differ | $N(\mu_{t+1}(s),\sigma(s)^2)$ |
 
-In the ARX(2,2) example, $\phi_1$ and $\phi_2$ are two unknowns shared
-by every regime. They are estimated jointly with all switching coefficients,
-innovation variances, and transition probabilities. Sharing the entire mean
-would additionally impose $\mathbb{D}_i=\mathbb{D}$, including a shared intercept.
-Independent mean and variance chains would be a different model with a
-joint state space; they are not used here.
+In the ARX(2,2) case with shared SPF coefficients, $\phi_1$ and $\phi_2$ are
+two unknowns shared by every regime. They are estimated jointly with all
+switching coefficients, volatilities, and transition probabilities. Sharing
+the entire mean would additionally impose a shared intercept. Independent
+mean and volatility chains would be a different model with a joint state
+space; they are not used here. The mean-only row explains the general
+restriction; it is not an estimated specification.
 
-The **estimated menu always switches variance**. With two regimes, it
-switches all mean coefficients, the AR block (including the intercept)
-with shared SPF coefficients, or no mean coefficients. With three regimes,
-it uses the latter two configurations. Constant contributes one
-variance-only specification for each regime count. This gives
-$3\times5+2=17$ specifications at each frequency. The mean-only row above
-explains the general restriction; it is not an additional estimated model.
+### Regime Transitions
+
+$S_{t+1}$ follows a first-order Markov chain with constant transition
+probabilities
+
+$$
+p_{ij}=\Pr(S_{t+1}=j\mid S_t=i),\qquad
+\Pi=\begin{pmatrix}p_{00}&p_{01}\\p_{10}&p_{11}\end{pmatrix}
+=\begin{pmatrix}p_{00}&1-p_{00}\\1-p_{11}&p_{11}\end{pmatrix}.
+$$
+
+Rows index the current regime $S_t$ and sum to one; with $K$ regimes $\Pi$
+is $K\times K$. I write $p_{ij}$ rather than $\pi_{ij}$ because $\pi$
+denotes inflation. Given $S_t$, the next regime is independent of $I_t$ and
+of past shocks. A prime denotes transpose and $e$ is a vector of ones. The
+unconditional regime probabilities solve
+
+$$
+\bar P=\Pi'\bar P,\qquad e'\bar P=1,
+$$
+
+so every row of $\Pi^m$ converges to $\bar P'$ as $m\to\infty$.
 
 ## Filtering and the Likelihood
 
-**Roadmap: update the current regime probability, then predict the next regime.**
-
-Starting from $Q_0$, repeat
+**Regime probabilities.** Define
 
 $$
-\boldsymbol{
-E[Z_t\mid\mathcal{F}_t]
-\quad\longrightarrow\quad
-E[Z_t\mid\pi_{t+1},\mathcal{F}_t]
-\quad\longrightarrow\quad
-E[Z_{t+1}\mid\pi_{t+1},\mathcal{F}_t]}.
+P_{t+1\mid t}=\begin{pmatrix}\Pr(S_{t+1}=0\mid I_t)\\\vdots\\
+\Pr(S_{t+1}=K-1\mid I_t)\end{pmatrix},\qquad
+P_{t+1\mid t+1}=\begin{pmatrix}\Pr(S_{t+1}=0\mid I_{t+1})\\\vdots\\
+\Pr(S_{t+1}=K-1\mid I_{t+1})\end{pmatrix}.
 $$
 
-The first arrow applies Bayes' rule using the new observation. The second
-applies the transition matrix, advancing the hidden date with the same
-information. These vectors are $Q_t$, $Q_{t\mid t+1}$, and $Q_{t+1}$.
-Then advance $t$ by one and repeat.
+$P_{t+1\mid t}$ is the ex-ante probability of the regime governing
+$\pi_{t+1}$, before $\pi_{t+1}$ is observed; $P_{t+1\mid t+1}$ is the
+ex-post probability after it is observed; $P_{t+1\mid T}$, which conditions
+on the full sample $I_T$, is the smoothed probability. $P_{t+1\mid t}(j)$
+denotes element $j$. All probabilities are evaluated at a fixed parameter
+vector $\theta$, suppressed in the notation.
 
-All probabilities below are evaluated at a fixed parameter vector $\theta$, suppressed in the notation. For the two-regime example, collect the observation densities in
-
-$$
-\psi_{t+1}:=\operatorname{vec}\{\psi_i(\pi_{t+1},X_t)\}_{i=1}^{2}.
-$$
-
-Here $\operatorname{vec}\{\cdot\}$ stacks the entries in regime order into a column vector.
-**Evaluate the observation density separately in each regime and stack the resulting values into a column vector.**
-
-The regime-conditional Gaussian density is
+**Regime densities.** Stack the Gaussian densities of the observed
+$\pi_{t+1}$ in each regime:
 
 $$
-\psi_i(\pi_{t+1},X_t)=\frac{1}{\sqrt{2\pi\sigma_i^2}}
-\exp\,\left[-\frac{(\pi_{t+1}-\mathbb{D}_iX_t)^2}{2\sigma_i^2}\right].
+f_{t+1}=\begin{pmatrix}f(\pi_{t+1}\mid S_{t+1}=0,I_t)\\\vdots\\
+f(\pi_{t+1}\mid S_{t+1}=K-1,I_t)\end{pmatrix},
 $$
 
-The density is evaluated at the observed inflation value $\pi_{t+1}$.
-$Q_t$ is the probability of the regime generating this observation,
-**before** observing it. Four steps give the recursion.
-
-For this ARX(2,2) example, abbreviate
-$\psi_{i,t+1}:=\psi_i(\pi_{t+1},X_t)$, evaluated with
-$\hat{\pi}_{t+1}(i)=c_i+\rho_{1,i}\pi_t+\rho_{2,i}\pi_{t-1}
-+\phi_1SPF_t+\phi_2SPF_{t-1}$. Thus each density uses its own intercept,
-AR coefficients, and innovation variance, but the same SPF coefficients.
-
-**1. Condition on the hidden regime. Multiply its observation density by the transition probability to the next regime.**
-
-In the ARX(2,2) example, suppose regime $i$ generates
-$\pi_{t+1}$. Its ARX equation determines the inflation density, and $p_{ij}$
-is the probability that the next regime is $j$. Conditional on
-$\mathcal{F}_t$ and $Z_t=e_i$, their joint density is
-
 $$
-\begin{aligned}
-\boldsymbol{p_{ij}\psi_{i,t+1}}
-&=\frac{p_{ij}}{\sqrt{2\pi\sigma_i^2}}
-\exp\,\left[-\frac{(\pi_{t+1}-\hat{\pi}_{t+1}(i))^2}{2\sigma_i^2}\right],\\
-\hat{\pi}_{t+1}(i)
-&=c_i+\rho_{1,i}\pi_t+\rho_{2,i}\pi_{t-1}
-+\phi_1SPF_t+\phi_2SPF_{t-1},\qquad i,j\in\{1,2\}.
-\end{aligned}
+f(\pi_{t+1}\mid S_{t+1}=j,I_t)=\frac{1}{\sqrt{2\pi\sigma(j)^2}}
+\exp\left[-\frac{(\pi_{t+1}-\mu_{t+1}(j))^2}{2\sigma(j)^2}\right].
 $$
 
-For example, moving from regime 1 to regime 2 contributes
-$p_{12}\psi_{1,t+1}$: the current observation is generated by the first
-ARX equation, even though the next regime is 2.
-
-**2. Average over the current regime using its predicted probabilities, retaining a separate joint density for each next regime.**
-
-In the ARX(2,2) example, before seeing inflation, the first
-ARX equation has probability $Q_{1,t}$ and the second has probability
-$Q_{2,t}$. For each possible next regime, add the contributions from these
-two current regimes. With
-$\psi_{t+1}=\operatorname{vec}\{\psi_{i,t+1}\}_{i=1}^{2}$, the vector is
+**Recursion.** Bayes' rule updates the ex-ante probabilities with the
+density of $\pi_{t+1}$, and the transition matrix carries the result to the
+next date:
 
 $$
-\boldsymbol{\mathbb{P}'\operatorname{diag}(Q_t)\psi_{t+1}}
-=\begin{pmatrix}
-p_{11}Q_{1,t}\psi_{1,t+1}+p_{21}Q_{2,t}\psi_{2,t+1}\\
-p_{12}Q_{1,t}\psi_{1,t+1}+p_{22}Q_{2,t}\psi_{2,t+1}
-\end{pmatrix}.
+P_{t+1\mid t+1}=\frac{f_{t+1}\odot P_{t+1\mid t}}
+{(f_{t+1}\odot P_{t+1\mid t})'e},\qquad
+P_{t+2\mid t+1}=\Pi'P_{t+1\mid t+1}
+=\Pi'\,\frac{f_{t+1}\odot P_{t+1\mid t}}{(f_{t+1}\odot P_{t+1\mid t})'e},
 $$
 
-The first entry concerns next regime 1; the second concerns next regime 2.
-Each entry is a joint density, before normalizing by the inflation density.
+where $\odot$ is element-by-element multiplication. The second equation
+uses $\Pr(S_{t+2}=j\mid I_{t+1})=\sum_ip_{ij}\Pr(S_{t+1}=i\mid I_{t+1})$.
+The recursion starts at the unconditional probabilities, $P_{1\mid0}=\bar P$,
+which are recomputed whenever $\Pi$ changes.
 
-**3. Sum the joint densities over the next regime to obtain the scalar predictive density of the observation.**
-
-In the two-regime ARX example, add the two entries. Since
-$p_{11}+p_{12}=p_{21}+p_{22}=1$, the transition probabilities sum out:
-
-$$
-\begin{aligned}
-&\boldsymbol{\mathbf{1}_2'\mathbb{P}'\operatorname{diag}(Q_t)\psi_{t+1}
-=Q_t'\psi_{t+1}}\\
-&=Q_{1,t}\psi_{1,t+1}+Q_{2,t}\psi_{2,t+1}.
-\end{aligned}
-$$
-
-Here $\mathbf{1}_2=(1,1)'$. The scalar $Q_t'\psi_{t+1}$ is the predictive density
-of observed inflation: a mixture of the two ARX Gaussian densities,
-weighted by their probabilities before observing $\pi_{t+1}$.
-Its log contributes to the sample likelihood.
-
-**4. Apply Bayes' rule: normalize the weighted densities to update current-regime probabilities, then apply the transition matrix to predict the next regime.**
-
-In the ARX(2,2) example, divide each joint density from step 2 by
-the predictive density from step 3. This directly gives the probabilities
-of the next regime after observing $\pi_{t+1}$:
+**Log likelihood.** The density of $\pi_{t+1}$ given $I_t$ mixes the regime
+densities with the ex-ante probabilities as weights; it is the denominator
+of the recursion:
 
 $$
-\begin{aligned}
-\boldsymbol{Q_{t+1}}
-&\boldsymbol{=\frac{\mathbb{P}'\operatorname{diag}(Q_t)\psi_{t+1}}
-{Q_t'\psi_{t+1}}}\\
-&=\begin{pmatrix}
-\frac{p_{11}Q_{1,t}\psi_{1,t+1}+p_{21}Q_{2,t}\psi_{2,t+1}}
-{Q_{1,t}\psi_{1,t+1}+Q_{2,t}\psi_{2,t+1}}\\
-\frac{p_{12}Q_{1,t}\psi_{1,t+1}+p_{22}Q_{2,t}\psi_{2,t+1}}
-{Q_{1,t}\psi_{1,t+1}+Q_{2,t}\psi_{2,t+1}}
-\end{pmatrix}.
-\end{aligned}
+f(\pi_{t+1}\mid I_t)=\sum_{j=0}^{K-1}f(\pi_{t+1}\mid S_{t+1}=j,I_t)
+\Pr(S_{t+1}=j\mid I_t)=(f_{t+1}\odot P_{t+1\mid t})'e.
 $$
 
-The first entry is $Q_{1,t+1}$ and the second is $Q_{2,t+1}$.
-Both densities include the same SPF contribution; their switching
-intercepts, AR coefficients, and variances determine how they evaluate
-the observed inflation. The resulting probabilities apply to the regime
-generating $\pi_{t+2}$.
-
-**Initialize regime probabilities at their unconditional distribution and accumulate the log predictive densities.**
-
-For the example, initialize with the unconditional distribution and accumulate the likelihood:
+With $\pi_1,\ldots,\pi_T$ the $T$ observations of the effective sample, and
+conditioning on its initial observations,
 
 $$
-Q_0=\bar Q(\mathbb{P}),\qquad
-\bar Q=\mathbb{P}'\bar Q,\qquad\mathbf{1}_K'\bar Q=1,
-\qquad
-\ell(\theta)=\sum_{t=0}^{T-1}\log(Q_t'\psi_{t+1}).
+\ln L(\theta)=\sum_{t=0}^{T-1}\ln\left[(f_{t+1}\odot P_{t+1\mid t})'e\right]
+=\sum_{t=0}^{T-1}\ln\left[\sum_{j=0}^{K-1}f(\pi_{t+1}\mid S_{t+1}=j,I_t)
+\Pr(S_{t+1}=j\mid I_t)\right].
 $$
 
-The initial distribution is recomputed whenever $\mathbb{P}$ changes.
+$\theta$ collects the free mean coefficients, the volatilities $\sigma(s)$,
+and the free transition probabilities; a shared coefficient is a single
+parameter. In the two-regime ARX(1,1) example,
+$\theta=(\alpha_0,\alpha_1,\rho_0,\rho_1,\phi,\sigma(0),\sigma(1),p_{00},p_{11})$,
+the regime-0 density has mean $\alpha_0+\rho_0\pi_t+\phi SPF_t$ and
+volatility $\sigma(0)$, the regime-1 density has mean
+$\alpha_0+\alpha_1+(\rho_0+\rho_1)\pi_t+\phi SPF_t$ and volatility
+$\sigma(1)$, and
+
+$$
+\ln L(\theta)=\sum_{t=0}^{T-1}\ln\left[
+P_{t+1\mid t}(0)\,f(\pi_{t+1}\mid S_{t+1}=0,I_t)
++P_{t+1\mid t}(1)\,f(\pi_{t+1}\mid S_{t+1}=1,I_t)\right],
+$$
+
+with $P_{t+2\mid t+1}(1)=p_{01}P_{t+1\mid t+1}(0)+p_{11}P_{t+1\mid t+1}(1)$.
+
 In implementation the likelihood is evaluated in log space to avoid
 underflow in small Gaussian densities.
+`RegimeSwitching/check_teaching_note_likelihood.py` implements the
+recursion above literally, with numpy and the saved parameters only, and
+writes `RegimeSwitching/timing_check/teaching_note_likelihood_check.csv`.
+On 2026-12-19 it reproduced the saved log likelihood of all 28 reported
+specifications (14 quarterly, 14 monthly) to within $5.1\times10^{-12}$, and
+of 36 of the 38 saved specifications to within $6.8\times10^{-12}$. The two
+exceptions are the quarterly three-regime ARX(2,1) and ARX(2,2)
+specifications with only the volatility switching. Their selected optima
+have a regime variance near $10^{-32}$, so their likelihoods cannot be
+reproduced from the stored parameters; both fail the final-solution checks
+and are not reported.
 
 ### How Partial Switching Changes the Update
 
-For two regimes, the posterior odds after observing inflation are
+For two regimes, the ex-post odds after observing inflation are
 
 $$
-\frac{R_{1,t}}{R_{2,t}}
-=\frac{Q_{1,t}}{Q_{2,t}}
- \frac{\psi_1(\pi_{t+1},X_t)}{\psi_2(\pi_{t+1},X_t)}.
+\frac{P_{t+1\mid t+1}(1)}{P_{t+1\mid t+1}(0)}
+=\frac{P_{t+1\mid t}(1)}{P_{t+1\mid t}(0)}
+\,\frac{f(\pi_{t+1}\mid S_{t+1}=1,I_t)}{f(\pi_{t+1}\mid S_{t+1}=0,I_t)}.
 $$
 
-Only the density ratio changes when a parameter block is shared.
-With a common mean $\hat{\pi}_{t+1}=\mathbb{D} X_t$, write $r_{t+1}=\pi_{t+1}-\hat{\pi}_{t+1}$.
-Variance-only switching gives
+Only the density ratio changes when a parameter block is shared. With a
+common mean $\mu_{t+1}$, write $r_{t+1}=\pi_{t+1}-\mu_{t+1}$.
+Volatility-only switching gives
 
 $$
-\log\frac{R_{1,t}}{R_{2,t}}
-=\log\frac{Q_{1,t}}{Q_{2,t}}+\log\frac{\sigma_2}{\sigma_1}
--\frac{r_{t+1}^2}{2}
- \left(\frac{1}{\sigma_1^2}-\frac{1}{\sigma_2^2}\right).
+\ln\frac{P_{t+1\mid t+1}(1)}{P_{t+1\mid t+1}(0)}
+=\ln\frac{P_{t+1\mid t}(1)}{P_{t+1\mid t}(0)}+\ln\frac{\sigma(0)}{\sigma(1)}
+-\frac{r_{t+1}^2}{2}\left(\frac{1}{\sigma(1)^2}-\frac{1}{\sigma(0)^2}\right).
 $$
 
-Large surprises favor the high-variance regime; small surprises favor
-the low-variance regime. In the illustrative mean-only case, with
-$\hat{\pi}_{t+1}(i)=\mathbb{D}_iX_t$ and a common variance,
+With $\sigma(0)<\sigma(1)$, large surprises favor the high-volatility regime
+and small surprises favor the low-volatility regime. In the illustrative
+mean-only case, with a common volatility $\sigma$,
 
 $$
-\log\frac{R_{1,t}}{R_{2,t}}
-=\log\frac{Q_{1,t}}{Q_{2,t}}
--\frac{(\pi_{t+1}-\hat{\pi}_{t+1}(1))^2-(\pi_{t+1}-\hat{\pi}_{t+1}(2))^2}{2\sigma^2}.
+\ln\frac{P_{t+1\mid t+1}(1)}{P_{t+1\mid t+1}(0)}
+=\ln\frac{P_{t+1\mid t}(1)}{P_{t+1\mid t}(0)}
+-\frac{(\pi_{t+1}-\mu_{t+1}(1))^2-(\pi_{t+1}-\mu_{t+1}(0))^2}{2\sigma^2}.
 $$
 
-Observations favor the closer conditional mean. When both blocks switch,
-both the residual fit and variance normalization matter. The transition
-step $Q_{t+1}=\mathbb{P}'R_t$ is identical in all cases. If means and
-variances are both identical, the densities cancel: $R_t=Q_t$, so inflation
-provides no information about the regime.
+Observations favor the closer regime mean. When both blocks switch, both
+the residual fit and the volatility normalization matter. The transition
+step $P_{t+2\mid t+1}=\Pi'P_{t+1\mid t+1}$ is identical in all cases. If
+means and volatilities are both identical, the densities cancel:
+$P_{t+1\mid t+1}=P_{t+1\mid t}$, so inflation provides no information about
+the regime.
 
-### Predictive Mean and Inflation Innovation
+## Conditional Mean and Variance
 
-Let $\hat{\pi}_{t+1}(i)=\mathbb{D}_iX_t$, including the anchored mean when appropriate.
-The project's expected inflation and residual are
-
-$$
-\hat{\pi}_{t+1}=\sum_i Q_{i,t}\hat{\pi}_{t+1}(i),\qquad
-u_{t+1}=\pi_{t+1}-\hat{\pi}_{t+1}.
-$$
-
-The residual inside regime $i$'s density is instead
-$\pi_{t+1}-\hat{\pi}_{t+1}(i)=\sigma_iz_{t+1}$ conditional on $Z_t=e_i$.
-These residuals coincide when the mean is shared. The predictive variance
-reported in the empirical path quantiles is
-
-$$
-\operatorname{Var}(u_{t+1}\mid\mathcal{F}_t)
-=\sum_i Q_{i,t}\sigma_i^2
- +\sum_i Q_{i,t}(\hat{\pi}_{t+1}(i)-\hat{\pi}_{t+1})^2.
-$$
-
-The first term is the average within-regime variance; the second reflects
-uncertainty about the regime mean. The second vanishes for variance-only
-switching. Even with a common $\sigma$, switching means can therefore
-produce a time-varying predictive variance.
-
-### Conditional Skewness and Kurtosis
-
-For each date, set $\hat{\pi}_{t+1}=\sum_i Q_{i,t}\hat{\pi}_{t+1}(i)$ and
-$d_{i,t}=\hat{\pi}_{t+1}(i)-\hat{\pi}_{t+1}$. In the ARX(2,2) example,
-$\hat{\pi}_{t+1}(i)=\mathbb{D}_iX_t$.
-The shared SPF contribution cancels from $d_{i,t}$, although it affects
-filtering and therefore the probabilities $Q_t$. For Gaussian regimes,
-the conditional central moments are
+**Given the current regime.** Suppose the current regime $S_t=i$ were
+known at $t$. The regime at $t+1$ is $j$ with probability $p_{ij}$, so
 
 $$
 \begin{aligned}
-v_{t+1}&=\sum_i Q_{i,t}(\sigma_i^2+d_{i,t}^2),\\
-a_{3,t+1}&=\sum_i Q_{i,t}(d_{i,t}^3+3d_{i,t}\sigma_i^2),\\
-a_{4,t+1}&=\sum_i Q_{i,t}(d_{i,t}^4+6d_{i,t}^2\sigma_i^2+3\sigma_i^4).
+e_{i,t}&=E[\pi_{t+1}\mid S_t=i,I_t]=\sum_{j}p_{ij}\,\mu_{t+1}(j),\\
+\Omega_{i,t}&=\operatorname{Var}[\pi_{t+1}\mid S_t=i,I_t]
+=\underbrace{\sum_{j}p_{ij}\,\sigma(j)^2}_{\text{innovation variances}}
++\underbrace{\sum_{j}p_{ij}\left[\mu_{t+1}(j)-e_{i,t}\right]^2}_{\text{jump term}}.
 \end{aligned}
 $$
 
-These follow by expanding $(d_{i,t}+\sigma_iz_{t+1})^r$ and using
-$E(z_{t+1})=E(z_{t+1}^3)=0$, $E(z_{t+1}^2)=1$, and
-$E(z_{t+1}^4)=3$. Therefore
+With two regimes,
+
+$$
+\begin{aligned}
+e_{0,t}&=p_{00}\,\mu_{t+1}(0)+(1-p_{00})\,\mu_{t+1}(1),\\
+\Omega_{0,t}&=p_{00}\,\sigma(0)^2+(1-p_{00})\,\sigma(1)^2
++p_{00}(1-p_{00})\left[\mu_{t+1}(0)-\mu_{t+1}(1)\right]^2,\\
+e_{1,t}&=(1-p_{11})\,\mu_{t+1}(0)+p_{11}\,\mu_{t+1}(1),\\
+\Omega_{1,t}&=(1-p_{11})\,\sigma(0)^2+p_{11}\,\sigma(1)^2
++p_{11}(1-p_{11})\left[\mu_{t+1}(0)-\mu_{t+1}(1)\right]^2.
+\end{aligned}
+$$
+
+In the ARX(1,1) example, $\mu_{t+1}(1)-\mu_{t+1}(0)=\alpha_1+\rho_1\pi_t$. The
+jump term is the variance of the regime mean caused by a possible switch
+between $t$ and $t+1$. It vanishes when the mean does not switch, and it
+varies over time with $\pi_t$ when the AR coefficient switches.
+
+**Given only observed information.** The regime is not observed, so the
+forecast weights the regimes at $t+1$ by their ex-ante probabilities
+$P_{t+1\mid t}(j)=\sum_iP_{t\mid t}(i)\,p_{ij}$. Expected inflation and the
+residual are
+
+$$
+\hat{\pi}_{t+1}=E[\pi_{t+1}\mid I_t]=\sum_jP_{t+1\mid t}(j)\,\mu_{t+1}(j),
+\qquad u_{t+1}=\pi_{t+1}-\hat{\pi}_{t+1},
+$$
+
+and the conditional variance of inflation and of the residual is
+
+$$
+\operatorname{Var}(\pi_{t+1}\mid I_t)=\operatorname{Var}(u_{t+1}\mid I_t)
+=\underbrace{\sum_jP_{t+1\mid t}(j)\,\sigma(j)^2}_{\text{innovation variances}}
++\underbrace{\sum_jP_{t+1\mid t}(j)\left[\mu_{t+1}(j)-\hat{\pi}_{t+1}\right]^2}_{\text{jump term}}.
+$$
+
+By the law of total variance, this equals
+$\sum_iP_{t\mid t}(i)\,\{\Omega_{i,t}+(e_{i,t}-\hat{\pi}_{t+1})^2\}$: the
+variance given the current regime, averaged over its ex-post probability,
+plus the dispersion of the regime-conditional forecasts $e_{i,t}$. The
+residual inside regime $j$'s density is instead
+$\pi_{t+1}-\mu_{t+1}(j)=\sigma(j)z_{t+1}$; the two residuals coincide when
+the mean does not switch. The best-model pages report the distribution of
+$\operatorname{Var}(\pi_{t+1}\mid I_t)$ over the sample, the part due to the
+jump term, and the averages of $e_{i,t}$ and $\Omega_{i,t}$ for each current
+regime $i$.
+
+### Conditional Skewness and Kurtosis
+
+For each date, set $d_{j,t}=\mu_{t+1}(j)-\hat{\pi}_{t+1}$. A shared SPF
+contribution cancels from $d_{j,t}$, although it affects filtering and
+therefore the probabilities $P_{t+1\mid t}$. For Gaussian regimes, the
+conditional central moments are
+
+$$
+\begin{aligned}
+v_{t+1}&=\sum_jP_{t+1\mid t}(j)\left[\sigma(j)^2+d_{j,t}^2\right],\\
+a_{3,t+1}&=\sum_jP_{t+1\mid t}(j)\left[d_{j,t}^3+3d_{j,t}\sigma(j)^2\right],\\
+a_{4,t+1}&=\sum_jP_{t+1\mid t}(j)\left[d_{j,t}^4+6d_{j,t}^2\sigma(j)^2+3\sigma(j)^4\right].
+\end{aligned}
+$$
+
+These follow by expanding $(d_{j,t}+\sigma(j)z_{t+1})^r$ and using
+$E(z_{t+1})=E(z_{t+1}^3)=0$, $E(z_{t+1}^2)=1$, and $E(z_{t+1}^4)=3$.
+Here $v_{t+1}=\operatorname{Var}(\pi_{t+1}\mid I_t)$, and
 
 $$
 \operatorname{Skew}_{t+1}=\frac{a_{3,t+1}}{v_{t+1}^{3/2}},\qquad
@@ -391,66 +357,61 @@ $$
 Kurtosis is Pearson kurtosis, with Gaussian benchmark 3; excess kurtosis
 subtracts 3. Inflation and its forecast residual have the same conditional
 variance, skewness, and kurtosis; their conditional means are respectively
-$\hat{\pi}_{t+1}$ and zero. If only variance switches, every $d_{i,t}=0$,
-conditional skewness is zero, and conditional kurtosis is
-$3\sum_i Q_{i,t}\sigma_i^4/(\sum_i Q_{i,t}\sigma_i^2)^2$.
+$\hat{\pi}_{t+1}$ and zero. If only the volatility switches, every
+$d_{j,t}=0$, conditional skewness is zero, and conditional kurtosis is
+$3\sum_jP_{t+1\mid t}(j)\sigma(j)^4/(\sum_jP_{t+1\mid t}(j)\sigma(j)^2)^2$.
 
 ### Unconditional Moments and the Observed-Sample Distribution
 
 A stationary unconditional distribution of inflation would require the
-joint stationary law of $X_t$ and $Z_t$, including a law of motion for SPF.
-The conditional regression does not specify this law. Replacing $Q_t$
-by $\bar Q$ while holding regressors at their sample averages does not,
-in general, give unconditional inflation moments.
+joint stationary law of the regressors and $S_{t+1}$, including a law of
+motion for SPF. The conditional regression does not specify this law.
+Replacing $P_{t+1\mid t}$ by $\bar P$ while holding regressors at their
+sample averages does not, in general, give unconditional inflation moments.
 
 The best-model reports instead give the exact moments of the
 **sample-averaged predictive distribution**,
 
 $$
-\bar f_T(y)=\frac{1}{T}\sum_{t=0}^{T-1}
- \sum_i Q_{i,t}\psi_i(y,X_t).
+\bar f_T(y)=\frac{1}{T}\sum_{t=0}^{T-1}\sum_jP_{t+1\mid t}(j)\,
+f(y\mid S_{t+1}=j,I_t).
 $$
 
 This chooses a sample date uniformly, then draws inflation from its fitted
 predictive distribution. Let $M=T^{-1}\sum_t\hat{\pi}_{t+1}$ and
-$b_t=\hat{\pi}_{t+1}-M$. Its central moments follow from iterated expectations:
+$b_t=\hat{\pi}_{t+1}-M$. Its central moments follow from iterated
+expectations:
 
 $$
 \begin{aligned}
 V&=\frac{1}{T}\sum_t(v_{t+1}+b_t^2),\\
 A_3&=\frac{1}{T}\sum_t(a_{3,t+1}+3b_tv_{t+1}+b_t^3),\\
-A_4&=\frac{1}{T}\sum_t(a_{4,t+1}+4b_ta_{3,t+1}
-                   +6b_t^2v_{t+1}+b_t^4).
+A_4&=\frac{1}{T}\sum_t(a_{4,t+1}+4b_ta_{3,t+1}+6b_t^2v_{t+1}+b_t^4).
 \end{aligned}
 $$
 
-The reported mean, variance, skewness, and kurtosis are
-$M$, $V$, $A_3/V^{3/2}$, and $A_4/V^2$.
-For the analogous sample-averaged distribution of the forecast residual
-$u_{t+1}$, the mean is zero and the central moments are simply the averages
-of $v_{t+1}$, $a_{3,t+1}$, and $a_{4,t+1}$. Averaging date-specific
-skewness or kurtosis is generally not equivalent to computing these
-moments of the averaged distribution.
+The reported mean, variance, skewness, and kurtosis are $M$, $V$,
+$A_3/V^{3/2}$, and $A_4/V^2$. For the analogous sample-averaged distribution
+of the forecast residual $u_{t+1}$, the mean is zero and the central moments
+are the averages of $v_{t+1}$, $a_{3,t+1}$, and $a_{4,t+1}$. Averaging
+date-specific skewness or kurtosis is generally not equivalent to computing
+these moments of the averaged distribution.
 
-A different quantity does have stationary unconditional moments without
-an SPF model: the regime shock $\varepsilon_{t+1}=\sigma_iz_{t+1}$ when
-$Z_t=e_i$. With $\bar Q=\mathbb{P}'\bar Q$,
+A different quantity does have stationary unconditional moments without an
+SPF model: the regime shock $\varepsilon_{t+1}=\sigma(S_{t+1})z_{t+1}$. With
+$\bar P=\Pi'\bar P$,
 
 $$
 E(\varepsilon)=0,\qquad
-\operatorname{Var}(\varepsilon)=\sum_i\bar Q_i\sigma_i^2,\qquad
-\operatorname{Skew}(\varepsilon)=0,
+\operatorname{Var}(\varepsilon)=\sum_j\bar P_j\,\sigma(j)^2,\qquad
+\operatorname{Skew}(\varepsilon)=0,\qquad
+\operatorname{Kurt}(\varepsilon)=\frac{3\sum_j\bar P_j\,\sigma(j)^4}
+{(\sum_j\bar P_j\,\sigma(j)^2)^2}.
 $$
 
-$$
-\operatorname{Kurt}(\varepsilon)
-=\frac{3\sum_i\bar Q_i\sigma_i^4}
-       {(\sum_i\bar Q_i\sigma_i^2)^2}.
-$$
-
-When the mean switches, $u_{t+1}=d_{i,t}+\varepsilon_{t+1}$ in regime $i$,
-so the forecast residual and the regime shock are different objects.
-The reports label all three distributions separately.
+When the mean switches, $u_{t+1}=d_{j,t}+\varepsilon_{t+1}$ in regime $j$,
+so the forecast residual and the regime shock are different objects. The
+reports label all three distributions separately.
 
 ### Empirical Distributions of Conditional Moments
 
@@ -459,158 +420,80 @@ $g_{t+1}\in\{\hat{\pi}_{t+1},v_{t+1},\operatorname{Skew}_{t+1},
 \operatorname{Kurt}_{t+1}\}$, its empirical distribution over dates is
 
 $$
-\widehat H_g(x)=\frac{1}{T}\sum_{t=0}^{T-1}
-\mathbf{1}\{g_{t+1}\leq x\}.
+\widehat H_g(x)=\frac{1}{T}\sum_{t=0}^{T-1}\mathbf{1}\{g_{t+1}\leq x\}.
 $$
 
-The best-model reports show these empirical CDFs and the average, 5th,
-25th, 50th, 75th, and 95th percentiles. Every effective-sample date receives
-the same weight. These describe the time variation of fitted predictive
+The best-model reports show these empirical CDFs and the average, 5th, 25th,
+50th, 75th, and 95th percentiles. Every effective-sample date receives the
+same weight. These describe the time variation of fitted predictive
 moments; they are not confidence distributions for estimated parameters.
-All calculations use predicted probabilities $Q_t$, not the updated
-$R_t$ or full-sample smoothed $\widetilde{Q}_t$ probabilities.
+All calculations use the ex-ante probabilities $P_{t+1\mid t}$, not the
+ex-post $P_{t+1\mid t+1}$ or smoothed $P_{t+1\mid T}$ probabilities.
 
-## Smoothing Probability
+## Smoothed Regime Probabilities
 
-Let $\widetilde{Q}_t:=E[Z_t\mid\mathcal{F}_T]$ denote the vector of
-full-sample regime probabilities. In the ARX(2,2) example, its two entries
-are the probabilities that the first or second equation generated
-$\pi_{t+1}$.
-
-**Roadmap: hold the full sample fixed and move backward over hidden dates.**
+The smoothed probabilities $P_{t\mid T}$ use the full sample (Kim's
+algorithm). Starting from $P_{T\mid T}$, for $t=T-1,\ldots,1$,
 
 $$
-\boldsymbol{
-\widetilde{Q}_{t+1}=E[Z_{t+1}\mid\mathcal{F}_T]
-\quad\longrightarrow\quad
-\widetilde{Q}_t=E[Z_t\mid\mathcal{F}_T]}.
+P_{t\mid T}=P_{t\mid t}\odot\left\{\Pi\left[P_{t+1\mid T}\oslash
+P_{t+1\mid t}\right]\right\},
 $$
 
-Use the forward filter to compute the backward conditional probabilities,
-then average over the smoothed next-state probabilities.
-
-**1. Save the forward probabilities and initialize at the last observation.**
-
-The forward filter supplies the updated current-state probabilities and
-predicted next-state probabilities:
-
-$$
-\boldsymbol{Q_{t\mid t+1}=E[Z_t\mid\mathcal{F}_{t+1}]
-=\frac{\operatorname{diag}(Q_t)\psi_{t+1}}{Q_t'\psi_{t+1}}},\qquad
-\boldsymbol{Q_{t+1}=\mathbb{P}'Q_{t\mid t+1}}.
-$$
-
-Initialize $\widetilde{Q}_{T-1}=Q_{T-1\mid T}$: at the final observation,
-filtering and smoothing use the same information. For the ARX example,
-$Q_{i,t\mid t+1}$ is the updated probability that equation $i$ generated
-$\pi_{t+1}$, while $Q_{i,t+1}$ predicts the equation generating $\pi_{t+2}$.
-
-**2. Form the backward conditional-probability matrix by Bayes' rule.**
-
-The joint matrix for $(Z_t,Z_{t+1})$ given $\mathcal{F}_{t+1}$ is
-$\operatorname{diag}(Q_{t\mid t+1})\mathbb{P}$. Divide each column by
-its next-state probability to obtain
-
-$$
-\boldsymbol{\operatorname{diag}(Q_{t\mid t+1})\mathbb{P}
-\operatorname{diag}(Q_{t+1})^{-1}}.
-$$
-
-Column $j$ equals $E[Z_t\mid Z_{t+1}=e_j,\mathcal{F}_{t+1}]$;
-entry $(i,j)$ is $Q_{i,t\mid t+1}p_{ij}/Q_{j,t+1}$.
-For ARX(2,2), entry $(1,2)$ is the probability that the first equation
-generated $\pi_{t+1}$ given that the next regime is 2. Given the next
-state and observed history, later observations do not change this
-backward conditional probability under the model.
-
-**3. Average over the smoothed next-state probabilities and repeat backward.**
-
-For $t=T-2,\ldots,0$, use
-
-$$
-\boldsymbol{\widetilde{Q}_t=
-\operatorname{diag}(Q_{t\mid t+1})\mathbb{P}
-\operatorname{diag}(Q_{t+1})^{-1}\widetilde{Q}_{t+1}}.
-$$
-
-Since $Q_{t+1}=\mathbb{P}'Q_{t\mid t+1}$, this is the same matrix recursion
-with $\operatorname{diag}(\mathbb{P}'Q_{t\mid t+1})^{-1}$ in the denominator.
-For the two-regime ARX example, the recursion is
+where $\oslash$ is element-by-element division. Element $i$ is
 
 $$
 \begin{aligned}
-\widetilde{Q}_{1,t}&=Q_{1,t\mid t+1}
-\left(p_{11}\frac{\widetilde{Q}_{1,t+1}}{Q_{1,t+1}}
-+p_{12}\frac{\widetilde{Q}_{2,t+1}}{Q_{2,t+1}}\right),\\
-\widetilde{Q}_{2,t}&=Q_{2,t\mid t+1}
-\left(p_{21}\frac{\widetilde{Q}_{1,t+1}}{Q_{1,t+1}}
-+p_{22}\frac{\widetilde{Q}_{2,t+1}}{Q_{2,t+1}}\right).
+\Pr(S_t=i\mid I_T)&=\sum_j\Pr(S_t=i\mid S_{t+1}=j,I_t)\Pr(S_{t+1}=j\mid I_T),\\
+\Pr(S_t=i\mid S_{t+1}=j,I_t)&=\frac{P_{t\mid t}(i)\,p_{ij}}{P_{t+1\mid t}(j)},
 \end{aligned}
 $$
 
-The shared SPF coefficients enter through the forward density weights;
-the same hidden regime selects $(c_i,\rho_{1,i},\rho_{2,i},\sigma_i)$.
-Columns with zero predicted probability are outside the support and
-are omitted rather than divided by zero.
-
-**For EM, retain the joint smoothed transition probabilities from the same calculation.**
+by Bayes' rule; given $S_{t+1}$, later observations carry no further
+information about $S_t$. For two regimes,
 
 $$
-\boldsymbol{J_t=\operatorname{diag}(Q_{t\mid t+1})\mathbb{P}
-\operatorname{diag}(Q_{t+1})^{-1}\operatorname{diag}(\widetilde{Q}_{t+1})}.
+\begin{aligned}
+P_{t\mid T}(0)&=P_{t\mid t}(0)\left[p_{00}\frac{P_{t+1\mid T}(0)}{P_{t+1\mid t}(0)}
++p_{01}\frac{P_{t+1\mid T}(1)}{P_{t+1\mid t}(1)}\right],\\
+P_{t\mid T}(1)&=P_{t\mid t}(1)\left[p_{10}\frac{P_{t+1\mid T}(0)}{P_{t+1\mid t}(0)}
++p_{11}\frac{P_{t+1\mid T}(1)}{P_{t+1\mid t}(1)}\right].
+\end{aligned}
 $$
 
-Its entry $J_{ij,t}=\Pr(Z_t=e_i,Z_{t+1}=e_j\mid\mathcal{F}_T)$ supplies
-an expected transition count. Its row sums are $\widetilde{Q}_t$, and its
-column sums are $\widetilde{Q}_{t+1}$. In the ARX example, $J_{12,t}$ is the
-full-sample probability of moving from equation 1 to equation 2.
-Regime shading uses $\arg\max_i\widetilde{Q}_{i,t}$ at the date of $\pi_{t+1}$.
+Regimes with zero ex-ante probability are outside the support and are
+omitted rather than divided by zero. The joint smoothed probabilities
+
+$$
+J_{ij,t}=\Pr(S_t=i,S_{t+1}=j\mid I_T)
+=P_{t\mid t}(i)\,p_{ij}\,\frac{P_{t+1\mid T}(j)}{P_{t+1\mid t}(j)}
+$$
+
+are expected transition counts, used by EM. Their row sums are
+$P_{t\mid T}(i)$ and their column sums are $P_{t+1\mid T}(j)$. The regime
+classification plot assigns each $\pi_{t+1}$ to
+$\arg\max_jP_{t+1\mid T}(j)$.
 
 ## Estimation with Shared Coefficients
 
 I use both expectation-maximization (EM) and maximum likelihood estimation
 (MLE) to estimate the parameters. EM improves the initial parameter values,
-and joint numerical maximization of the observed-data likelihood produces
-the final MLE. I first describe the MLE objective, then the EM updates.
+and joint numerical maximization of the log likelihood produces the final
+MLE. I first describe the MLE objective, then the EM updates.
 
 ### Maximum Likelihood Estimation
 
-**Define the observed-data likelihood by integrating out the hidden regime at every date.**
-
-Let $\theta$ collect the free coefficients in the rows $\mathbb{D}_i$,
-innovation variances, and free transition probabilities, with shared
-coefficients represented by a single parameter. Conditional on the observed regressors and initial information,
-the MLE objective is
+The estimate maximizes the log likelihood $\ln L(\theta)$ defined in
+Filtering and the Likelihood,
 
 $$
-\boldsymbol{\ell(\theta)=\sum_{t=0}^{T-1}\log\,\left[
-Q_t(\theta)'\psi_{t+1}(\theta)\right]},\qquad
-\boldsymbol{\widehat{\theta}=\arg\max_{\theta}\ell(\theta)}.
+\boldsymbol{\widehat{\theta}=\arg\max_{\theta}\ln L(\theta)},
 $$
 
-Here $\psi_{t+1}(\theta)=\operatorname{vec}
-\{\psi_i(\pi_{t+1},X_t;\theta)\}_{i=1}^{K}$ and
-$Q_t(\theta)'\psi_{t+1}(\theta)=
-\sum_i Q_{i,t}(\theta)\psi_i(\pi_{t+1},X_t;\theta)$.
-Here we use the filtering probabilities $Q_t=E[Z_t\mid\mathcal{F}_t]$, evaluated before observing $\pi_{t+1}$.
-
-For the two-regime ARX(2,2) example, this becomes
-
-$$
-\begin{aligned}
-\ell(\theta)&=\sum_{t=0}^{T-1}\log\left[
-\sum_{i=1}^{2}\frac{Q_{i,t}(\theta)}{\sqrt{2\pi\sigma_i^2}}
-\exp\,\left\{-\frac{[\pi_{t+1}-\hat{\pi}_{t+1}(i;\theta)]^2}
-{2\sigma_i^2}\right\}\right],\\
-\hat{\pi}_{t+1}(i;\theta)&=c_i+\rho_{1,i}\pi_t+\rho_{2,i}\pi_{t-1}
-+\phi_1SPF_t+\phi_2SPF_{t-1}.
-\end{aligned}
-$$
-
-Thus $\theta$ contains $(c_i,\rho_{1,i},\rho_{2,i},\sigma_i^2)$ for
-each regime, one common pair $(\phi_1,\phi_2)$, and $(p_{11},p_{22})$.
-At every trial $\theta$, initialize $Q_0=\bar Q(\mathbb{P})$ and rerun
-the forward filter to compute $Q_t(\theta)$.
+over the free mean coefficients, volatilities, and transition
+probabilities, with each shared coefficient represented by a single
+parameter. At every trial $\theta$, $P_{1\mid0}=\bar P(\Pi)$ is recomputed
+and the recursion is rerun to obtain $P_{t+1\mid t}(\theta)$.
 
 ### Expectation-Maximization
 
@@ -618,115 +501,105 @@ the forward filter to compute $Q_t(\theta)$.
 
 **1. E-step: fix the parameters and compute the smoothed probabilities.**
 
-At $\theta^{\mathrm{old}}$, filter and smooth to obtain
-$\widetilde{Q}_{i,t}$ and $J_{ij,t}$. Hold these weights fixed throughout
-the parameter updates below. For ARX(2,2), the weights use both Gaussian
-regime densities with the current AR, SPF, and variance parameters.
-
+At $\theta^{\mathrm{old}}$, filter and smooth to obtain $P_{t\mid T}(i)$ and
+$J_{ij,t}$. Hold these weights fixed throughout the parameter updates below.
 The expected complete-data log likelihood, up to constants, is
 
 $$
 \begin{aligned}
 \mathcal Q(\theta\mid\theta^{\mathrm{old}})
-={}&\sum_i \widetilde{Q}_{i,0}\log\bar Q_i(\mathbb{P})
- +\sum_{t=0}^{T-2}\sum_{i,j}J_{ij,t}\log p_{ij}\\
-&-\frac{1}{2}\sum_{t=0}^{T-1}\sum_i \widetilde{Q}_{i,t}
- \left[\log\sigma_i^2+
- \frac{(\pi_{t+1}-\mathbb{D}_iX_t)^2}{\sigma_i^2}\right].
+={}&\sum_i P_{1\mid T}(i)\ln\bar P_i(\Pi)
+ +\sum_{t=1}^{T-1}\sum_{i,j}J_{ij,t}\ln p_{ij}\\
+&-\frac{1}{2}\sum_{t=0}^{T-1}\sum_j P_{t+1\mid T}(j)
+ \left[\ln\sigma(j)^2+\frac{(\pi_{t+1}-\mu_{t+1}(j))^2}{\sigma(j)^2}\right].
 \end{aligned}
 $$
 
 **2. Update transition probabilities using expected transition counts.**
 
 $$
-p_{ij}^{\mathrm{new}}=
-\frac{\sum_{t=0}^{T-2}J_{ij,t}}
-     {\sum_{t=0}^{T-2}\widetilde{Q}_{i,t}}.
+p_{ij}^{\mathrm{new}}=\frac{\sum_{t=1}^{T-1}J_{ij,t}}{\sum_{t=1}^{T-1}P_{t\mid T}(i)}.
 $$
 
-For ARX(2,2), each row gives the probabilities of moving from one equation
-to either equation. This count ratio is exact when initial probabilities
-are fixed independently of $\mathbb{P}$. Here $Q_0=\bar Q(\mathbb{P})$,
-so it omits the initial-distribution term in $\mathcal{Q}$ and is used
-only for initialization; final joint MLE includes that term.
+This count ratio is exact when initial probabilities are fixed independently
+of $\Pi$. Here $P_{1\mid0}=\bar P(\Pi)$, so it omits the initial-distribution
+term in $\mathcal{Q}$ and is used only for initialization; final joint MLE
+includes that term.
 
-**3. Update the coefficients by constrained weighted least squares, then update residual variances.**
+**3. Update the coefficients by constrained weighted least squares, then update the volatilities.**
 
-The smoothed probabilities $\widetilde{Q}_{i,t}^{\mathrm{old}}$ are computed
-using the previous iteration's parameters. Hold them and
-$(\sigma_i^2)^{\mathrm{old}}$ fixed during the coefficient update.
-The problem is therefore weighted least squares:
+The smoothed probabilities are computed at the previous iteration's
+parameters. Hold them and $\sigma^{\mathrm{old}}(j)^2$ fixed during the
+coefficient update. The problem is therefore weighted least squares:
 
 $$
-\boldsymbol{\min_{\{\mathbb{D}_i\}}
-\sum_{t=0}^{T-1}\sum_i
-\frac{\widetilde{Q}_{i,t}^{\mathrm{old}}}{(\sigma_i^2)^{\mathrm{old}}}
-(\pi_{t+1}-\mathbb{D}_iX_t)^2}
+\boldsymbol{\min\;\sum_{t=0}^{T-1}\sum_j
+\frac{P_{t+1\mid T}^{\mathrm{old}}(j)}{\sigma^{\mathrm{old}}(j)^2}
+\left(\pi_{t+1}-\mu_{t+1}(j)\right)^2}
 \quad\text{subject to coefficient-sharing constraints.}
 $$
 
-For the two-regime ARX(2,2) example, the objective equals
+For the two-regime ARX(1,1) example, the objective is
 
 $$
 \begin{aligned}
-&\sum_{t=0}^{T-1}\frac{\widetilde{Q}_{1,t}^{\mathrm{old}}}{(\sigma_1^2)^{\mathrm{old}}}
-\left(\pi_{t+1}-c_1-\rho_{1,1}\pi_t-\rho_{2,1}\pi_{t-1}
--\phi_1SPF_t-\phi_2SPF_{t-1}\right)^2\\
-+{}&\sum_{t=0}^{T-1}\frac{\widetilde{Q}_{2,t}^{\mathrm{old}}}{(\sigma_2^2)^{\mathrm{old}}}
-\left(\pi_{t+1}-c_2-\rho_{1,2}\pi_t-\rho_{2,2}\pi_{t-1}
--\phi_1SPF_t-\phi_2SPF_{t-1}\right)^2.
+&\sum_{t=0}^{T-1}\frac{P_{t+1\mid T}^{\mathrm{old}}(0)}{\sigma^{\mathrm{old}}(0)^2}
+\left(\pi_{t+1}-\alpha_0-\rho_0\pi_t-\phi SPF_t\right)^2\\
++{}&\sum_{t=0}^{T-1}\frac{P_{t+1\mid T}^{\mathrm{old}}(1)}{\sigma^{\mathrm{old}}(1)^2}
+\left(\pi_{t+1}-\alpha_0-\alpha_1-(\rho_0+\rho_1)\pi_t-\phi SPF_t\right)^2.
 \end{aligned}
 $$
 
-Minimize jointly over both regimes' intercepts and AR coefficients and
-the single shared pair $(\phi_1,\phi_2)$, without a ridge penalty.
-The probabilities remain fixed as these coefficients change.
-Then update each variance from the fitted residuals, using the same weights:
+Minimize jointly over $(\alpha_0,\alpha_1,\rho_0,\rho_1)$ and the single
+shared $\phi$, without a ridge penalty. The probabilities remain fixed as
+these coefficients change. Then update each volatility from the fitted
+residuals, using the same weights:
 
 $$
-(\sigma_i^2)^{\mathrm{new}}
-=\frac{\sum_{t=0}^{T-1}\widetilde{Q}_{i,t}^{\mathrm{old}}
- (\pi_{t+1}-\mathbb{D}_i^{\mathrm{new}}X_t)^2}
- {\sum_{t=0}^{T-1}\widetilde{Q}_{i,t}^{\mathrm{old}}}.
+\sigma^{\mathrm{new}}(j)^2
+=\frac{\sum_{t=0}^{T-1}P_{t+1\mid T}^{\mathrm{old}}(j)
+\left(\pi_{t+1}-\mu_{t+1}^{\mathrm{new}}(j)\right)^2}
+{\sum_{t=0}^{T-1}P_{t+1\mid T}^{\mathrm{old}}(j)}.
 $$
 
-For Constant, the mean is fixed at $SPF_t$ and only the variances update.
+For Constant and Zero, the mean is fixed and only the volatilities update.
 
-**4. Repeat, then maximize the observed-data likelihood jointly.**
+**4. Repeat, then maximize the log likelihood jointly.**
 
 Recompute the smoothed probabilities at the new parameters and repeat.
 Use the resulting parameter vector to initialize joint BFGS/L-BFGS
-maximization of $\ell(\theta)$ over all free parameters, recomputing
-$\bar Q(\mathbb{P})$ and the filter at every likelihood evaluation.
+maximization of $\ln L(\theta)$ over all free parameters, recomputing
+$\bar P(\Pi)$ and the filter at every likelihood evaluation.
 The EM objective $\mathcal{Q}$ supplies initialization updates; the final
-MLE maximizes the observed-data likelihood $\ell$.
+MLE maximizes the log likelihood $\ln L$.
 
 An independent implementation of these equations agrees with the production
-likelihood, predicted probabilities $Q_t$, filtered probabilities $R_t$,
-smoothed probabilities $\widetilde{Q}_t$, and transition probabilities $J_{ij,t}$ for
-all 34 saved quarterly and monthly specifications. The largest absolute
-likelihood difference is below $3\times10^{-14}$; the largest probability
-difference is below $8\times10^{-15}$. Separate short-sample checks sum over
-every possible regime path and verify the same recursions, including the
-illustrative mean-only case. These checks verify the calculations; the
+likelihood and with the ex-ante, ex-post, smoothed, and joint smoothed
+probabilities for the 34 specifications saved before the Zero mean was
+added. The largest absolute likelihood difference is below
+$3\times10^{-14}$; the largest probability difference is below
+$8\times10^{-15}$. Separate short-sample checks sum over every possible
+regime path and verify the same recursions, including the illustrative
+mean-only case. The teaching-note likelihood check described above covers
+all 38 current specifications. These checks verify the calculations; the
 final-solution checks below determine which estimates enter the results.
 
 ## Identification
 
 Following the identification convention in Section 4.1.2 of Bekaert et al.,
-I label regimes in increasing order of their innovation variances,
+I label regimes in increasing order of their innovation volatilities,
 
 $$
-\sigma_1^2\leq\sigma_2^2\leq\cdots\leq\sigma_K^2.
+\sigma(0)\leq\sigma(1)\leq\cdots\leq\sigma(K-1).
 $$
 
-For distinct variances, regime 1 is the low-volatility regime and regime
-$K$ is the high-volatility regime. This labeling removes equivalent
-permutations of the state names; it does not change the likelihood.
-The same permutation is applied to all switching coefficients, both rows
-and columns of the transition matrix, and the regime probability paths.
-The CSV files and generated tables use zero-based labels, so Regime 0 is
-lowest volatility. Exact variance ties retain their original order and do
+For distinct volatilities, regime 0 is the low-volatility regime and regime
+$K-1$ is the high-volatility regime. This labeling removes equivalent
+permutations of the regime names; it does not change the likelihood. The
+same permutation is applied to all switching coefficients, both rows and
+columns of the transition matrix, and the regime probability paths. The
+model, the CSV files, and the tables all number regimes from 0, so regime 0
+has the lowest volatility. Exact volatility ties retain their original order and do
 not identify a unique ordering within the tied group.
 
 ## Perturbation after Estimation
@@ -760,13 +633,13 @@ without longer run times), after which BFGS
 Hamilton-filter likelihood for up to 1,500 iterations. EM is used only for
 initialization: the final optimization estimates all free parameters jointly.
 Transition probabilities use a multinomial-logit parameterization and
-variances use $\sigma_k^2=\zeta_k^2$; mean coefficients are unrestricted
+variances use $\sigma(s)^2=\zeta_s^2$; mean coefficients are unrestricted
 during optimization.
 
 On 2026-11-12, I corrected the Gaussian EM mean update to estimate shared
 and switching coefficients jointly. At each iteration it minimizes
-$\sum_{t,i}\widetilde{Q}_{i,t}(\pi_{t+1}-\mathbb{D}_iX_t)^2/\sigma_i^2$
-at the preceding variance estimates, with equality restrictions on shared
+$\sum_t\sum_jP_{t+1\mid T}(j)(\pi_{t+1}-\mu_{t+1}(j))^2/\sigma(j)^2$
+at the preceding volatility estimates, with equality restrictions on shared
 coefficients. A stacked weighted least-squares solve implements this update;
 the weighted residual sums of squares then update the variances. The
 statsmodels 0.14.2 initializer instead estimates shared coefficients by pooled
@@ -817,21 +690,21 @@ specification, so changing the Grid block size does not change the procedure.
 
 ## Parameter Validity and Collection
 
-For each Gaussian specification, I draw **5,000 starting parameter vectors**. From each start, I run **up to 1,000 EM iterations**, followed by joint maximization of the observed-data log likelihood $\ell(\theta)$ over the mean coefficients, innovation variances, and transition probabilities. The MLE stage uses BFGS for even-numbered starts and L-BFGS for odd-numbered starts, with **up to 1,500 iterations**. I retain the highest-likelihood admissible candidate and apply the perturbation check in Section 7.f.
+For each Gaussian specification, I draw **5,000 starting parameter vectors**. From each start, I run **up to 1,000 EM iterations**, followed by joint maximization of the log likelihood $\ln L(\theta)$ over the mean coefficients, volatilities, and transition probabilities. The MLE stage uses BFGS for even-numbered starts and L-BFGS for odd-numbered starts, with **up to 1,500 iterations**. I retain the highest-likelihood admissible candidate and apply the perturbation check in Section 7.f.
 
-**OLS reference.** I use the OLS estimates and HAC(12) standard errors from [Section 2](../MeanProcess/README.md#ols-results), with the [corresponding monthly results](https://github.com/HSun3370/Inflation_Dynamics/blob/main/MeanProcess/OLS_Results_Monthly.md) for monthly estimation. As in the BEGE-GARCH mean initialization, $\hat\theta_j$ and $\widehat{SE}_j$ denote the OLS estimate of mean parameter $j$ and its standard error. For ARX(2,2), $j$ indexes $(c,\rho_1,\rho_2,\phi_1,\phi_2)$. All regimes use the same intervals $\hat\theta_j\pm2\,\widehat{SE}_j$: switching coefficients are drawn independently for each regime, and each shared coefficient is drawn once.
+**OLS reference.** I use the OLS estimates and HAC(12) standard errors from [Section 2](../MeanProcess/README.md#ols-results), with the [corresponding monthly results](../MeanProcess/OLS_Results_Monthly.md#ols-results-monthly) for monthly estimation. As in the BEGE-GARCH mean initialization, $\hat\theta_j$ and $\widehat{SE}_j$ denote the OLS estimate of mean parameter $j$ and its standard error. For ARX(2,2), $j$ indexes $(\alpha,\rho_1,\rho_2,\phi_1,\phi_2)$. All regimes use the same intervals $\hat\theta_j\pm2\,\widehat{SE}_j$: switching coefficients are drawn independently for each regime, and each shared coefficient is drawn once.
 
-For the innovation scale, $\hat\sigma$ is the root mean square of the residuals from the same OLS estimates, and $\widehat{SE}_\sigma$ is its delta-method HAC(12) standard error. For Constant, the mean is fixed at $\hat\pi_{t+1}=SPF_t$, so the residuals are $\pi_{t+1}-SPF_t$ and there are no mean coefficients to draw.
+For the innovation scale, $\hat\sigma$ is the root mean square of the residuals from the same OLS estimates, and $\widehat{SE}_\sigma$ is its delta-method HAC(12) standard error. For Constant, the mean is fixed at $\mu_{t+1}(s)=SPF_t$, so the residuals are $\pi_{t+1}-SPF_t$ and there are no mean coefficients to draw; for Zero, the residuals are $\pi_{t+1}$.
 
-**Starting draws.** Write $\mathbb{P}=(p_{ij})$, where $i$ is the origin regime and $j$ the destination. In ARX(2,2) with shared SPF coefficients, $\mathbb{D}_i=(c_i,\rho_{1,i},\rho_{2,i},\phi_1,\phi_2)$; if SPF also switches, use $\phi_{1,i},\phi_{2,i}$ instead. The following rules apply to every start, including the first.
+**Starting draws.** Write $\Pi=(p_{ij})$, where $i$ is the current regime $S_t$ and $j$ the next regime $S_{t+1}$. In ARX(2,2) with shared SPF coefficients, the regime-$s$ coefficients are $(\alpha(s),\rho_1(s),\rho_2(s),\phi_1,\phi_2)$; if SPF also switches, use $\phi_1(s),\phi_2(s)$ instead. The following rules apply to every start, including the first.
 
 | Parameter | Bounds and selection restrictions | Random-start draw |
 |---|---|---|
-| Intercepts $c_i$; SPF coefficients $\phi_1,\phi_2$ (or $\phi_{1,i},\phi_{2,i}$) | No finite bounds; preserve coefficient sharing | $U[\hat\theta_j\pm2\,\widehat{SE}_j]$ |
-| $\rho_{1,i}$ in ARX(1,1) | $\lvert\rho_{1,i}\rvert<1-\delta$ at selection | $U[\hat\theta_j\pm2\,\widehat{SE}_j]$ |
-| $(\rho_{1,i},\rho_{2,i})$ in ARX(2,1) and ARX(2,2) | $\rho_{1,i}+\rho_{2,i}<1-\delta$, $\rho_{2,i}-\rho_{1,i}<1-\delta$, $\rho_{2,i}>-1+\delta$ at selection | $U[\hat\theta_j\pm2\,\widehat{SE}_j]$, independently for each free coefficient |
-| Innovation scale $\sigma_i$ | Finite and strictly positive; no fitted floor or upper bound | Positive part of $U[\hat\sigma\pm2\,\widehat{SE}_\sigma]$; initialize variance at $\sigma_i^2$ |
-| Transition row $(p_{i1},\ldots,p_{iK})$ | $0\le p_{ij}\le1$, $\sum_jp_{ij}=1$ | Independently across rows, $\operatorname{Dirichlet}(1,\ldots,1)$ |
+| Intercepts $\alpha(s)$; SPF coefficients $\phi_1,\phi_2$ (or $\phi_1(s),\phi_2(s)$) | No finite bounds; preserve coefficient sharing | $U[\hat\theta_j\pm2\,\widehat{SE}_j]$ |
+| $\rho_1(s)$ in ARX(1,1) | $\lvert\rho_1(s)\rvert<1-\delta$ at selection | $U[\hat\theta_j\pm2\,\widehat{SE}_j]$ |
+| $(\rho_1(s),\rho_2(s))$ in ARX(2,1) and ARX(2,2) | $\rho_1(s)+\rho_2(s)<1-\delta$, $\rho_2(s)-\rho_1(s)<1-\delta$, $\rho_2(s)>-1+\delta$ at selection | $U[\hat\theta_j\pm2\,\widehat{SE}_j]$, independently for each free coefficient |
+| Volatility $\sigma(s)$ | Finite and strictly positive; no fitted floor or upper bound | Positive part of $U[\hat\sigma\pm2\,\widehat{SE}_\sigma]$; initialize variance at $\sigma(s)^2$ |
+| Transition row $(p_{i0},\ldots,p_{i,K-1})$ | $0\le p_{ij}\le1$, $\sum_jp_{ij}=1$ | Independently across rows, $\operatorname{Dirichlet}(1,\ldots,1)$ |
 
 **At selection, I check AR stationarity separately in every regime: all eigenvalues of each regime's inflation-lag AR companion matrix must lie strictly inside the unit circle. The regime-specific restrictions are given in the table above.**
 
@@ -865,19 +738,22 @@ mean-process stationarity condition, checked separately in every regime.
 This is an assumption of the inflation application; the paper's benchmark
 return equation has no AR coefficients. Only inflation-lag coefficients
 enter the check. With $\delta=10^{-6}$, ARX(1,1) requires
-$|\rho_{1,k}|<1-\delta$. ARX(2,1) and ARX(2,2) require
+$|\rho_1(s)|<1-\delta$ for every regime $s$. ARX(2,1) and ARX(2,2) require
 
 $$
-\rho_{1,k}+\rho_{2,k}<1-\delta,\qquad
-\rho_{2,k}-\rho_{1,k}<1-\delta,\qquad
-\rho_{2,k}>-1+\delta.
+\rho_1(s)+\rho_2(s)<1-\delta,\qquad
+\rho_2(s)-\rho_1(s)<1-\delta,\qquad
+\rho_2(s)>-1+\delta.
 $$
 
 The SPF loadings are excluded from the AR polynomial. Constant has no AR
 coefficients. Final-solution stability must also be verified before a
 selected estimate enters the reported table. Within a specification,
 selection is by log likelihood; the best-model page selects across
-specifications by AIC and also reports BIC.
+specifications by AIC and also reports BIC. The results table also reports
+the AIC- and BIC-selected specifications with the Constant mean excluded from
+the candidates, because that mean estimates no coefficients and is rejected by
+the OLS regressions.
 
 Only Normal specifications enter the main tables. The optional
 `--include-student-t` robustness exercise retains its documented
@@ -888,9 +764,13 @@ collection restriction; it is not part of the paper's Gaussian procedure.
 
 The [derivation-to-code audit](notation_audit/report.md) gives the exact
 array/date correspondence, coefficient-sharing checks, numerical comparisons,
-and the finite-sample qualification on the transition initializer.
+and the finite-sample qualification on the transition initializer. It uses
+the earlier $Z_t$ notation, in which $Z_t=e_i$ means $S_{t+1}=i$.
 Run `python RegimeSwitching/audit_derivation.py` to repeat the comparison
-against all saved parameters; it does not re-estimate the models.
+against all saved parameters, and
+`python RegimeSwitching/check_teaching_note_likelihood.py` for the
+likelihood check in the notation of this section; neither re-estimates the
+models.
 
 Quarterly estimation uses the newest effective-sample pickle,
 `DataSummary/Aggregate_CPI_inflation_Quarterly.pkl`: 1969Q2--2026Q3,
@@ -944,8 +824,8 @@ The date assignments and means are saved in `best_model_regime_classification.cs
 and `best_model_regime_sample_means.csv`, respectively.
 The best-model report also lists the 5%, median, and 95% empirical quantiles
 over the effective sample of the conditional variance of the residual
-$u_t=\pi_t-\mathrm{E}(\pi_t\mid\mathcal{F}_{t-1})$,
-$\operatorname{Var}(u_{t+1}\mid\mathcal{F}_t)$ derived above, using $Q_t$
+$u_{t+1}=\pi_{t+1}-E(\pi_{t+1}\mid I_t)$,
+$\operatorname{Var}(u_{t+1}\mid I_t)$ derived above, using $P_{t+1\mid t}$
 and the regime conditional means, as in the BEGE reports.
 
 ```{raw:typst}
@@ -962,11 +842,14 @@ python RegimeSwitching/estimate_regime_switching_models.py \
 ```
 
 The best-model pages also report Gaussian predictive mean, variance,
-skewness, and Pearson kurtosis. `regime_moments.py` implements the formulas
-above; `report_regime_moments.py` regenerates both frequencies' best-model
-pages and the moment outputs without re-estimation. Each results folder
-contains `best_model_conditional_moments.csv`,
+skewness, and Pearson kurtosis, the split of the variance into innovation
+variances and the jump term, and the moments given the current regime.
+`regime_moments.py` implements the formulas above; `report_regime_moments.py`
+regenerates both frequencies' best-model pages and the moment outputs without
+re-estimation. Each results folder contains `best_model_conditional_moments.csv`,
 `best_model_conditional_moment_quantiles.csv`, `best_model_moment_summary.csv`,
+`best_model_variance_decomposition.csv` (innovation variances, jump term,
+$e_{i,t}$, and $\Omega_{i,t}$ by date), `best_model_current_regime_moments.csv`,
 `best_model_stationary_probabilities.csv`, and the empirical-CDF figure in
 PNG and PDF formats. Sample-averaged predictive moments and stationary
 regime-shock moments are labeled separately.

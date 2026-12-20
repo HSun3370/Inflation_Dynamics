@@ -14,10 +14,14 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from BEGE_GARCH.BEGE_GARCH import BEGE_Constant_MLE
-from BEGE_GARCH.bege_batch import data_frequency, effective_sample_path, expected_effective_nobs
+from BEGE_GARCH.bege_batch import (
+    data_frequency, effective_sample_path, estimator_mean_type, expected_effective_nobs,
+    restrict_specs, seed_output_name,
+)
 
 
 MEAN_PARAM_NAMES = {
+    "zero": [],
     "constant": [],
     "ARX(1,0)": ["c", "rho_1"],
     "ARX(1,1)": ["c", "rho_1", "phi_1"],
@@ -96,6 +100,12 @@ def build_model_specs(df: pd.DataFrame, include_arx22: bool) -> list[dict]:
         x_arx21 = df["SPF"].to_numpy(dtype=float)
 
     specs = [
+        # Zero conditional mean: inflation itself is the residual (added 2026-11-29).
+        {
+            "mean_type": "zero",
+            "Y": df["Inflation"].to_numpy(dtype=float),
+            "X": None,
+        },
         {
             "mean_type": "constant",
             "Y": df["SPF_shock"].to_numpy(dtype=float),
@@ -215,7 +225,7 @@ def run_seed(
 
     _require_columns(df, ["Inflation", "SPF", "SPF_shock"], "BEGE constant runner")
 
-    specs = build_model_specs(df, include_arx22=include_arx22)
+    specs = restrict_specs(build_model_specs(df, include_arx22=include_arx22))
 
     all_rows: list[dict] = []
     for spec in specs:
@@ -228,7 +238,7 @@ def run_seed(
                 result = BEGE_Constant_MLE(
                     Y=spec["Y"],
                     X=spec["X"],
-                    mean_type=mean_type,
+                    mean_type=estimator_mean_type(mean_type),
                     n_starts=n_starts,
                     maxiter=maxiter,
                     tol=tol,
@@ -255,7 +265,7 @@ def run_seed(
 
         print(f"Finished mean_type={mean_type}.")
 
-    out_file = raw_dir / f"draw_{seed:03d}.csv"
+    out_file = raw_dir / seed_output_name(seed)
     _save_seed_csv(all_rows, out_file)
     print(f"Saved per-seed results to: {out_file}")
 

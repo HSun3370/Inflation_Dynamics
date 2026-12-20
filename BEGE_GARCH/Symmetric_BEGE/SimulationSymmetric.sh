@@ -37,7 +37,7 @@ Environment overrides:
   FREQUENCY=${FREQUENCY}  # quarterly or monthly; results go to ${RESULTS_DIR}
   START_ID=${START_ID} END_ID=${END_ID}
   N_DRAWS=${N_DRAWS} N_STARTS=${N_STARTS} MAXITER=${MAXITER} TOL=${TOL}
-  INCLUDE_ARX22=${INCLUDE_ARX22}  # 1 estimates all six mean processes
+  INCLUDE_ARX22=${INCLUDE_ARX22}  # 1 estimates all seven mean processes
   DENSITY_HYPERU_METHOD=${DENSITY_HYPERU_METHOD}
   COMPUTE_SE=${COMPUTE_SE}         # 0 skips standard errors for fast search
   SUBMIT_COLLECTOR=${SUBMIT_COLLECTOR}
@@ -47,16 +47,16 @@ Environment overrides:
 
 Default workload:
   10 seed jobs x 40 draws x 25 starts = 10,000 starts per mean process.
-  With all six mean processes, this is 60,000 optimizer starts total.
+  With all seven mean processes, this is 70,000 optimizer starts total.
   Each seed job checkpoints a CSV after every completed draw.
 USAGE
 }
 
 mean_count() {
     if [ "${INCLUDE_ARX22}" = "1" ]; then
-        printf '6\n'
+        printf '7\n'
     else
-        printf '5\n'
+        printf '6\n'
     fi
 }
 

@@ -14,10 +14,14 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from BEGE_GARCH.BEGE_GARCH import ID_GARCH
-from BEGE_GARCH.bege_batch import data_frequency, effective_sample_path, expected_effective_nobs
+from BEGE_GARCH.bege_batch import (
+    data_frequency, effective_sample_path, estimator_mean_type, expected_effective_nobs,
+    selected_mean_types, seed_output_name,
+)
 
 
 MEAN_PARAM_NAMES = {
+    "zero": [],
     "constant": [],
     "ARX(1,0)": ["c", "rho_1"],
     "ARX(1,1)": ["c", "rho_1", "phi_1"],
@@ -26,7 +30,8 @@ MEAN_PARAM_NAMES = {
     "ARX(2,2)": ["c", "rho_1", "rho_2", "phi_1", "phi_2"],
 }
 VOL_PARAM_NAMES = ["p0", "n0", "rho_p", "rho_n", "phi_p_plus", "phi_n_minus", "sigma_p", "sigma_n"]
-MEAN_TYPES = ["constant", "ARX(1,0)", "ARX(1,1)", "ARX(2,0)", "ARX(2,1)", "ARX(2,2)"]
+# "zero" is last so each existing mean keeps its random_state (it depends on the list position).
+MEAN_TYPES = ["constant", "ARX(1,0)", "ARX(1,1)", "ARX(2,0)", "ARX(2,1)", "ARX(2,2)", "zero"]
 
 
 def load_effective_sample(project_root: Path) -> pd.DataFrame:
@@ -84,6 +89,12 @@ def build_model_specs(df: pd.DataFrame) -> list[dict]:
                 "Inflation_lag_2": infl_lag2,
                 "SPF_lag_1": spf_lag1,
             },
+        },
+        # Zero conditional mean: inflation itself is the residual (added 2026-11-29).
+        {
+            "mean_type": "zero",
+            "Y": inflation,
+            "X": None,
         },
     ]
 
@@ -148,7 +159,7 @@ def save_incremental(rows: list[dict], out_file: Path) -> None:
 
 def run_seed(seed: int, n_draws: int, n_starts: int, maxiter: int, tol: float, output_dir: Path | None = None) -> None:
     output_dir = output_dir or (SCRIPT_DIR / "output" / "raw")
-    out_file = output_dir / f"draw_{seed:03d}.csv"
+    out_file = output_dir / seed_output_name(seed)
 
     df = load_effective_sample(PROJECT_ROOT)
     print(f"Data: {effective_sample_path(PROJECT_ROOT)} ({data_frequency()}, {len(df)} observations).", flush=True)
@@ -167,9 +178,14 @@ def run_seed(seed: int, n_draws: int, n_starts: int, maxiter: int, tol: float, o
         completed = set()
         print(f"Starting seed {seed}; output file is {out_file}", flush=True)
 
+    restricted = selected_mean_types()
     for draw in range(1, n_draws + 1):
+        # spec_index is the position in the full menu, so a restricted run (BEGE_MEAN_TYPES)
+        # draws the same starts as the full search would.
         for spec_index, spec in enumerate(specs, start=1):
             mean_type = spec["mean_type"]
+            if restricted is not None and mean_type not in restricted:
+                continue
             if (mean_type, draw) in completed:
                 continue
 
@@ -184,7 +200,7 @@ def run_seed(seed: int, n_draws: int, n_starts: int, maxiter: int, tol: float, o
                 result = ID_GARCH(
                     Y=spec["Y"],
                     X=spec["X"],
-                    mean_type=mean_type,
+                    mean_type=estimator_mean_type(mean_type),
                     n_starts=n_starts,
                     maxiter=maxiter,
                     tol=tol,

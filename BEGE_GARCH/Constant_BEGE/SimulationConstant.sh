@@ -34,7 +34,7 @@ Environment overrides:
   FREQUENCY=${FREQUENCY}  # quarterly or monthly; results go to ${RESULTS_DIR}
   START_ID=${START_ID} END_ID=${END_ID}
   N_DRAWS=${N_DRAWS} N_STARTS=${N_STARTS} MAXITER=${MAXITER} TOL=${TOL}
-  INCLUDE_ARX22=${INCLUDE_ARX22}  # 1 reports all six mean processes
+  INCLUDE_ARX22=${INCLUDE_ARX22}  # 1 reports all seven mean processes
   SUBMIT_COLLECTOR=${SUBMIT_COLLECTOR}
   OUTPUT_DIR=${OUTPUT_DIR}  # raw CSVs, SGE logs and job scripts
   GRID_NCPUS=${GRID_NCPUS} GRID_MEM=${GRID_MEM} COLLECT_MEM=${COLLECT_MEM}  # memory is the job total

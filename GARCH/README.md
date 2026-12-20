@@ -74,7 +74,7 @@ $$
 \operatorname{Var}(\hat\gamma_i)=\operatorname{Var}(\hat\alpha_i)+\operatorname{Var}(\widehat{\gamma_i-\alpha_i})+2\operatorname{Cov}(\hat\alpha_i,\widehat{\gamma_i-\alpha_i}).
 $$
 
-For each distribution and volatility family, the results reports select the admissible model with the lowest AIC (Table 2) and the lowest BIC (Table 3) across all mean processes and orders. Table 4 repeats the BIC selection over the five ARX mean processes only, excluding the Constant mean.
+For each distribution and volatility family, the results reports select the admissible model with the lowest AIC and the lowest BIC across all mean processes and orders, and list its order, mean process, log likelihood, AIC, and BIC. Because the Constant mean estimates no mean coefficients and is rejected by the OLS regressions, each criterion's selection is repeated with the Constant mean excluded from the candidates; when no selected model uses the Constant mean, the report states that the selection is unchanged instead of repeating the table. The detailed best models by criterion and volatility family are likewise followed by the Constant-excluded selections for the families whose selected model changes.
 
 ### Running the search on the CBS Grid
 
@@ -172,7 +172,7 @@ $$
 
 ## Monthly Estimation
 
-The same estimation menu (three volatility families, six mean processes, three residual distributions, 5,000 starts per combination) is run on the monthly effective sample of the newest data vintage (see the Data Summary). `submit_garch_grid.sh` runs both frequencies by default; the sequential equivalent is:
+The same estimation menu (three volatility families, seven mean processes, three residual distributions, 5,000 starts per combination) is run on the monthly effective sample of the newest data vintage (see the Data Summary). `submit_garch_grid.sh` runs both frequencies by default; the sequential equivalent is:
 
 ```
 python estimate_garch_results.py \

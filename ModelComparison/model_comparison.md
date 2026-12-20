@@ -10,7 +10,7 @@ The Gaussian regime-switching likelihood is unbounded because no variance floor 
 
 ## Quarterly Comparison
 
-The quarterly comparison uses the effective sample 1969Q2--2026Q3 ($N=230$) and covers 283 admissible estimates (6 OLS, 205 GARCH family, 12 Regime switching, 60 BEGE).
+The quarterly comparison uses the effective sample 1969Q2--2026Q3 ($N=230$) and covers 330 admissible estimates (7 OLS, 241 GARCH family, 14 Regime switching, 68 BEGE).
 
 ### Top 5 Models by AIC
 
@@ -36,14 +36,14 @@ The quarterly comparison uses the effective sample 1969Q2--2026Q3 ($N=230$) and 
 
 | Class | Criterion | Best estimate in class | Value | Overall rank |
 |---|---|---|---:|---:|
-| OLS | AIC | ARX(1,1), Gaussian | 441.5382 | 276 of 283 |
-|  | BIC | ARX(1,1), Gaussian | 455.2905 | 267 of 283 |
-| GARCH family | AIC | GJR-GARCH(2,1), ARX(2,1), Student's $t$ | 366.7843 | 4 of 283 |
-|  | BIC | GARCH(2,1), Constant, Student's $t$ | 396.0444 | 1 of 283 |
-| Regime switching | AIC | ARX(1,1), K=3, switching AR and variance | 366.6710 | 3 of 283 |
-|  | BIC | ARX(1,1), K=2, switching variance | 403.8779 | 30 of 283 |
-| BEGE | AIC | BEGE-EGARCH, ARX(1,1) | 360.6832 | 1 of 283 |
-|  | BIC | Constant-p Full BEGE, Constant | 399.0462 | 9 of 283 |
+| OLS | AIC | ARX(1,1), Gaussian | 441.5382 | 276 of 330 |
+|  | BIC | ARX(1,1), Gaussian | 455.2905 | 267 of 330 |
+| GARCH family | AIC | GJR-GARCH(2,1), ARX(2,1), Student's $t$ | 366.7843 | 4 of 330 |
+|  | BIC | GARCH(2,1), Constant, Student's $t$ | 396.0444 | 1 of 330 |
+| Regime switching | AIC | ARX(1,1), K=3, switching AR and variance | 366.6710 | 3 of 330 |
+|  | BIC | ARX(1,1), K=2, switching variance | 403.8779 | 30 of 330 |
+| BEGE | AIC | BEGE-EGARCH, ARX(1,1) | 360.6832 | 1 of 330 |
+|  | BIC | Constant-p Full BEGE, Constant | 399.0462 | 9 of 330 |
 
 Starts that reached the listed regime-switching optimum, with a log likelihood within $10^{-3}$ of it: ARX(1,1), K=3, switching AR and variance: 2,754 of 4,771 valid starts. For reference, the listed GARCH-family optima were reached by 2,861 to 4,340 of 5,000 starts.
 
@@ -54,7 +54,7 @@ Starts that reached the listed regime-switching optimum, with a log likelihood w
 
 ## Monthly Comparison
 
-The monthly comparison uses the effective sample 1969M2--2026M9 ($N=692$) and covers 295 admissible estimates (6 OLS, 216 GARCH family, 13 Regime switching, 60 BEGE).
+The monthly comparison uses the effective sample 1969M2--2026M9 ($N=692$) and covers 341 admissible estimates (7 OLS, 252 GARCH family, 14 Regime switching, 68 BEGE).
 
 ### Top 5 Models by AIC
 
@@ -80,13 +80,13 @@ The monthly comparison uses the effective sample 1969M2--2026M9 ($N=692$) and co
 
 | Class | Criterion | Best estimate in class | Value | Overall rank |
 |---|---|---|---:|---:|
-| OLS | AIC | ARX(1,1), Gaussian | 12.8393 | 289 of 295 |
-|  | BIC | ARX(1,1), Gaussian | 30.9976 | 289 of 295 |
-| GARCH family | AIC | GJR-GARCH(1,1), ARX(1,1), Gaussian mixture | -184.4273 | 19 of 295 |
-|  | BIC | GARCH(1,1), ARX(1,1), Student's $t$ | -149.7452 | 1 of 295 |
-| Regime switching | AIC | ARX(2,1), K=3, switching AR and variance | -195.5584 | 1 of 295 |
-|  | BIC | ARX(1,1), K=2, switching variance | -134.1354 | 26 of 295 |
-| BEGE | AIC | Positive-only-p/full-n BEGE, ARX(1,1) | -189.4943 | 3 of 295 |
-|  | BIC | Symmetric BEGE, ARX(1,1) | -143.0557 | 6 of 295 |
+| OLS | AIC | ARX(1,1), Gaussian | 12.8393 | 289 of 341 |
+|  | BIC | ARX(1,1), Gaussian | 30.9976 | 289 of 341 |
+| GARCH family | AIC | GJR-GARCH(1,1), ARX(1,1), Gaussian mixture | -184.4273 | 19 of 341 |
+|  | BIC | GARCH(1,1), ARX(1,1), Student's $t$ | -149.7452 | 1 of 341 |
+| Regime switching | AIC | ARX(2,1), K=3, switching AR and variance | -195.5584 | 1 of 341 |
+|  | BIC | ARX(1,1), K=2, switching variance | -134.1354 | 26 of 341 |
+| BEGE | AIC | Positive-only-p/full-n BEGE, ARX(1,1) | -189.4943 | 3 of 341 |
+|  | BIC | Symmetric BEGE, ARX(1,1) | -143.0557 | 6 of 341 |
 
 Starts that reached the listed regime-switching optimum, with a log likelihood within $10^{-3}$ of it: ARX(2,1), K=3, switching AR and variance: 3,021 of 4,896 valid starts; ARX(2,2), K=3, switching AR and variance: 3,111 of 4,894 valid starts. For reference, the listed GARCH-family optima were reached by 4,090 to 4,209 of 5,000 starts.
