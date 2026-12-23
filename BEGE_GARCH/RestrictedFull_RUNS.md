@@ -9,7 +9,7 @@ The requested symmetric-p/full-n (`SymmetricP_BEGE`) and positive-only-p/full-n
 frequency, 40 draws per job and 25 fresh joint starts per draw. Each mean process
 therefore receives 10,000 starts. Search jobs omit standard errors; collection
 computes them only for the selected estimate. The six-mean research menu is
-retained, while the PDF reports only Constant, ARX(1,1), ARX(2,1), and ARX(2,2).
+retained, while the PDF reports only SPF forecast, ARX(1,1), ARX(2,1), and ARX(2,2).
 
 Submit both frequencies with:
 

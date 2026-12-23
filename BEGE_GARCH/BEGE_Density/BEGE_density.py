@@ -1,3 +1,6 @@
+import importlib
+import os
+
 import numpy as np
 import mpmath as mp
 from scipy.integrate import quad, trapezoid
@@ -65,6 +68,67 @@ SADDLEPOINT_EXACT_DIFF_TOL = 2.0
 NORMAL_LIMIT_TOTAL_SHAPE = 500.0
 NORMAL_LIMIT_SKEWNESS = 0.03
 NORMAL_LIMIT_EXCESS_KURTOSIS = 0.03
+
+# Density used by BEGE_log_density. "exact" (the default since 2026-12-21, user decision)
+# evaluates the closed form with the project's fixed copy of the coauthor's certified
+# Tricomi-U evaluator (BEGE_density_exact.py; see new_method_test/README.md), with no
+# saddlepoint or Gaussian substitution. "stabilized" (BEGE_DENSITY=stabilized) is the
+# guarded closed form of this module (BEGE_stabilized_log_density), the density of the
+# results reported before 2026-12-21. Every likelihood, collection check and standard error
+# that calls BEGE_log_density follows the environment variable, so one setting switches a
+# whole run.
+BEGE_DENSITY_ENV = "BEGE_DENSITY"
+BEGE_DENSITY_CHOICES = ("stabilized", "exact")
+_EXACT_DENSITY_MODULE = None
+
+
+def bege_density_choice():
+    """Density selected by the BEGE_DENSITY environment variable."""
+    choice = os.environ.get(BEGE_DENSITY_ENV, "").strip().lower() or "exact"
+    if choice not in BEGE_DENSITY_CHOICES:
+        raise ValueError(f"{BEGE_DENSITY_ENV} must be one of {BEGE_DENSITY_CHOICES}, not {choice!r}")
+    return choice
+
+
+def _exact_density_module():
+    global _EXACT_DENSITY_MODULE
+    if _EXACT_DENSITY_MODULE is None:
+        name = f"{__package__}.BEGE_density_exact" if __package__ else "BEGE_density_exact"
+        _EXACT_DENSITY_MODULE = importlib.import_module(name)
+    return _EXACT_DENSITY_MODULE
+
+
+def BEGE_exact_log_density(x, p, n, sigma_p, sigma_n):
+    """Exact BEGE log density (closed form with a certified evaluation of U).
+
+    Same interface and invalid-input convention (NaN) as BEGE_log_density.
+    """
+    module = _exact_density_module()
+    arrays = np.broadcast_arrays(
+        np.asarray(x, dtype=np.float64),
+        np.asarray(p, dtype=np.float64),
+        np.asarray(n, dtype=np.float64),
+        np.asarray(sigma_p, dtype=np.float64),
+        np.asarray(sigma_n, dtype=np.float64),
+    )
+    x, p, n, sigma_p, sigma_n = (np.atleast_1d(a) for a in arrays)
+    result = np.full(x.shape, np.nan, dtype=np.float64)
+    valid = (
+        np.isfinite(x) & np.isfinite(p) & np.isfinite(n)
+        & np.isfinite(sigma_p) & np.isfinite(sigma_n)
+        & (p > 0) & (n > 0) & (sigma_p > 0) & (sigma_n > 0)
+    )
+    if not np.any(valid):
+        return result
+    sp_valid, sn_valid = sigma_p[valid], sigma_n[valid]
+    if np.all(sp_valid == sp_valid[0]) and np.all(sn_valid == sn_valid[0]):
+        groups = [(valid, float(sp_valid[0]), float(sn_valid[0]))]
+    else:
+        pairs = np.unique(np.column_stack([sp_valid, sn_valid]), axis=0)
+        groups = [(valid & (sigma_p == sp) & (sigma_n == sn), float(sp), float(sn)) for sp, sn in pairs]
+    for mask, sp, sn in groups:
+        result[mask] = module.bege_logpdf(x[mask], p[mask], n[mask], sp, sn)
+    return result
 
 
 def _smoothstep(value, lower, upper):
@@ -317,6 +381,30 @@ def BEGE_log_density(
     hyperu_method='scipy_approx',
     saddlepoint_shape_threshold=SADDLEPOINT_SHAPE_THRESHOLD,
 ):
+    """BEGE log density used by the estimators, collectors and standard errors.
+
+    Returns the exact density (BEGE_exact_log_density; the two keyword arguments
+    are then ignored) unless BEGE_DENSITY=stabilized is set, in which case it
+    returns BEGE_stabilized_log_density.
+    """
+    if bege_density_choice() == "exact":
+        return BEGE_exact_log_density(x, p, n, sigma_p, sigma_n)
+    return BEGE_stabilized_log_density(
+        x, p, n, sigma_p, sigma_n,
+        hyperu_method=hyperu_method,
+        saddlepoint_shape_threshold=saddlepoint_shape_threshold,
+    )
+
+
+def BEGE_stabilized_log_density(
+    x,
+    p,
+    n,
+    sigma_p,
+    sigma_n,
+    hyperu_method='scipy_approx',
+    saddlepoint_shape_threshold=SADDLEPOINT_SHAPE_THRESHOLD,
+):
     """
     Compute the BEGE log density for a vector of parameters.
 
@@ -326,6 +414,8 @@ def BEGE_log_density(
     :param sigma_p: scalar
     :param sigma_n: scalar
     :return: log density series as numpy array
+
+    This is the stabilized density whatever BEGE_DENSITY says.
     """
     x, p, n, sigma_p, sigma_n = np.broadcast_arrays(
         np.asarray(x, dtype=np.float64),

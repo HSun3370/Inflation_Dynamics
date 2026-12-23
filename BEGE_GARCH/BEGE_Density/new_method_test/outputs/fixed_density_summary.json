@@ -1,0 +1,38 @@
+{
+ "report_points": 15719,
+ "report_nonfinite": 0,
+ "report_max_err": 1.0628831148551399e-11,
+ "stress_points": 3000,
+ "stress_nonfinite": 0,
+ "stress_max_err": 2.9103830456733704e-11,
+ "original_nan_points_now_finite": 12,
+ "original_nan_points_max_err": 1.8181900429681264e-11,
+ "changed_values": 7971,
+ "max_change_where_original_finite": 2.0736479200422764e-10,
+ "extreme_points": 20000,
+ "extreme_nonfinite": 0,
+ "extreme_reference_points": 20000,
+ "extreme_max_err": 3.725290298461914e-09,
+ "extreme_max_err_total_shape_below_1e6": 3.725290298461914e-09,
+ "extreme_points_total_shape_below_1e6": 11301,
+ "extreme_points_err_above_1e-9": 3,
+ "extreme_points_err_above_max_1e-9_8_rounding_floor": 3,
+ "extreme_max_err_over_rounding_floor_where_above_1e-9": 1462.5185956951364,
+ "extreme_median_seconds": 0.00031461904291063547,
+ "extreme_max_seconds": 0.016570005100220442,
+ "extreme_hyperu_routes": {
+  "": 10520,
+  "hyperu.terminal_integral.boundary": 3847,
+  "hyperu.asymptotic": 2474,
+  "hyperu.temme.miller_wronskian": 1645,
+  "hyperu.small_series": 715,
+  "hyperu.terminal_integral.work_limit": 511,
+  "hyperu.terminal_integral.temme_failure.m_series_failure": 288
+ },
+ "extreme_terminal_fallbacks": {
+  "narrow_peak;windowed": 64,
+  "certified_rejected;windowed": 2
+ },
+ "report_and_stress_terminal_fallbacks": {},
+ "extreme_reference_timeouts": 0
+}

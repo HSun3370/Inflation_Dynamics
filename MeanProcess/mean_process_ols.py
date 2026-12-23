@@ -8,7 +8,8 @@ and refreshes the blocks of README.md between the `% BEGIN auto:` and
 
 Models (pi is CPI inflation, SPF the professional forecast, u the residual):
   Zero     : pi_{t+1} = u_{t+1}                                        (no conditional mean)
-  Constant : pi_{t+1} = SPF_t + u_{t+1}                                  (no estimated params)
+  SPF forecast : pi_{t+1} = SPF_t + u_{t+1}                              (no estimated params;
+                 internal key "Constant", reported as "SPF forecast" since 2026-12-22)
   ARX(1,0) : pi_{t+1} = c + rho1*pi_t + u
   ARX(1,1) : pi_{t+1} = c + rho1*pi_t + phi1*SPF_t + u
   ARX(2,0) : pi_{t+1} = c + rho1*pi_t + rho2*pi_{t-1} + u
@@ -35,9 +36,8 @@ DATA_DIR = HERE.parent / "DataSummary"
 HAC_LAGS = 12  # same HAC truncation at both frequencies
 
 PREAMBLE = "```{raw:typst}\n#set page(margin: auto)\n```\n\n"
-GREY = '```{raw:typst}\n#set text(fill: rgb("#808080"))\n#show text: set text(fill: rgb("#808080"))\n```\n\n'
 
-# label -> (regressors, rendered names); the Constant anchor has no estimated coefficients.
+# label -> (regressors, rendered names); the SPF forecast mean has no estimated coefficients.
 MODELS = {
     "ARX(1,0)": (["Inflation_lag_1"], [r"\pi_t"]),
     "ARX(1,1)": (["Inflation_lag_1", "SPF"], [r"\pi_t", r"SPF_t"]),
@@ -63,7 +63,7 @@ def constant_diagnostics(resid) -> dict:
     """Gaussian likelihood with sigma^2 by MLE; sigma^2 is the only parameter (k = 1).
 
     Used for the two means without estimated coefficients: Zero (residual = pi) and the
-    SPF-anchored Constant (residual = pi - SPF).
+    SPF forecast mean (residual = pi - SPF).
     """
     resid = np.asarray(resid, dtype=float)
     n = len(resid)
@@ -104,14 +104,14 @@ def estimate(frequency: str) -> tuple[pd.DataFrame, dict, str]:
     diags = {}
     diags["Zero"] = constant_diagnostics(df["Inflation"].to_numpy())
     resid0 = (df["Inflation"] - df["SPF"]).to_numpy()
-    diags["Constant"] = constant_diagnostics(resid0)
+    diags["SPF forecast"] = constant_diagnostics(resid0)
     blocks = [
         "**Zero**:\n\n$$\n\\hat{\\pi}_{t+1} = 0\n$$\n\n"
         "No conditional mean and no estimated coefficients. Residuals $u_{t+1} = \\pi_{t+1}$.\n\n"
         + diagnostics_lines(diags["Zero"]),
-        "**Constant**:\n\n$$\n\\hat{\\pi}_{t+1} = SPF_t\n$$\n\n"
+        "**SPF forecast**:\n\n$$\n\\hat{\\pi}_{t+1} = SPF_t\n$$\n\n"
         "No estimated coefficients. Residuals $u_{t+1} = \\pi_{t+1} - SPF_t$.\n\n"
-        + diagnostics_lines(diags["Constant"])
+        + diagnostics_lines(diags["SPF forecast"])
     ]
     for label, (cols, names) in MODELS.items():
         fit = sm.OLS(df["Inflation"], sm.add_constant(df[cols])).fit(
@@ -151,7 +151,7 @@ def main() -> None:
             "(The log-likelihood is computed under the Gaussian assumption.) "
             + preference_sentence(diags)
         )
-        header = PREAMBLE + (GREY if frequency == "Monthly" else "") + f"# OLS Results ({frequency})\n\n"
+        header = PREAMBLE + f"# OLS Results ({frequency})\n\n"
         out_path = HERE / f"OLS_Results_{frequency}.md"
         out_path.write_text(header + intro + "\n\n" + blocks, encoding="utf-8")
         print(f"Wrote {out_path}")

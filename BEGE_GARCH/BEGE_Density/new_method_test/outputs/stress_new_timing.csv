@@ -1,0 +1,8 @@
+route,points,median_seconds,max_seconds
+hyperu.asymptotic,932,0.000613789,0.00168163
+hyperu.small_series,137,0.000695809,0.00400895
+hyperu.temme.miller_wronskian,1251,0.000566885,0.00411986
+hyperu.terminal_integral.boundary,569,0.00260615,0.00585357
+hyperu.terminal_integral.temme_failure.m_series_failure,62,0.00259574,0.00428195
+hyperu.terminal_integral.temme_failure.miller_nonconvergence,1,0.00345156,0.00345156
+hyperu.terminal_integral.work_limit,48,0.00266572,0.00366929

@@ -2,12 +2,6 @@
 #set page(margin: auto)
 ```
 
-```{raw:typst}
-#set text(fill: rgb("#808080"))
-#show text: set text(fill: rgb("#808080"))
-```
-
-
 # Model Selection Report
 
 Effective sample: **1969-02--2026-09** (**692 observations**, `Aggregate_CPI_inflation_Monthly.pkl`, data vintage 2026-10-20).
@@ -16,7 +10,7 @@ Effective sample: **1969-02--2026-09** (**692 observations**, `Aggregate_CPI_inf
 
 All models are estimated with `arch` 7.0.0, which maximizes the likelihood by SLSQP subject to the bounds and linear constraints in the second column of the table below. `arch` imposes no bounds on mean-process coefficients or on the EGARCH coefficients $\alpha_i$ and $\gamma_j$. If a supplied starting vector violates any bound or constraint, `arch` silently replaces the whole vector with its own default start. Each model combination uses 5000 starts. Start 1 is the `arch` default (Gaussian mixture: the Student's $t$ estimates plus $(p_1,\mu_1,\sigma_1^2)=(0.3,0.1,1)$ when that vector is feasible, otherwise the `arch` default); starts 2--5000 are random draws from the third column. Every random draw lies inside `arch`'s feasible set and inside the stationary region (volatility persistence and AR roots below $1-10^{-6}$ in modulus), so `arch` uses every random start as drawn.
 
-$\bar v$ denotes the mean squared residual at `arch`'s mean starting values (OLS residuals for ARX means, $\pi_t-SPF_{t-1}$ for the Constant mean, and $\pi_t$ for the Zero mean): Zero 0.2111, Constant 0.0779, ARX(1,0) 0.0646, ARX(1,1) 0.0590, ARX(2,0) 0.0642, ARX(2,1) 0.0589, ARX(2,2) 0.0588.
+$\bar v$ denotes the mean squared residual at `arch`'s mean starting values (OLS residuals for ARX means, $\pi_t-SPF_{t-1}$ for the SPF forecast mean, and $\pi_t$ for the Zero mean): Zero 0.2111, SPF forecast 0.0779, ARX(1,0) 0.0646, ARX(1,1) 0.0590, ARX(2,0) 0.0642, ARX(2,1) 0.0589, ARX(2,2) 0.0588.
 
 | Parameter | `arch` bound / constraint | Random-start draw |
 |---|---|---|
@@ -56,9 +50,20 @@ Notes:
 
 For each model combination, the reported row uses the highest log-likelihood estimate that passes all admissibility checks (convergence, first-order conditions, volatility and mean stationarity, and the mixture variance ratio) across 5000 starts. If no start passes all checks, the reported row uses the best converged start that satisfies the first-order conditions and is flagged in the CSV `selection_status` column.
 
-The Constant mean uses the professional forecast as the conditional mean and estimates no mean coefficients. The OLS regressions reject it, and its residuals remain autocorrelated, so each selection is also reported with the Constant mean excluded from the candidates. Each table gives, for every distribution and volatility family, the selected order and mean process with its log likelihood, AIC, and BIC; the lowest value of the selection criterion is shown in red.
+Every selection is reported for two sets of candidate mean processes: all mean processes, and all mean processes without the SPF forecast mean. The SPF forecast mean takes the professional forecast as the conditional mean and has no estimated mean coefficients. The OLS regressions reject it and its residuals remain autocorrelated, but it can still be selected because it has few parameters.
 
-**Table 2: Model selection by AIC: GARCH vs GJR vs EGARCH**
+The first table below gives the overall GARCH-family selection. AIC selects the same model, GJR-GARCH(1,1) with the ARX(1,1) mean and Gaussian mixture innovations, with or without the SPF forecast mean. BIC selects the same model, GARCH(1,1) with the ARX(1,1) mean and Student's $t$ innovations, with or without the SPF forecast mean. The four tables after it give, for every distribution and volatility family, the selected order and mean process with its log likelihood, AIC, and BIC; the lowest value of the selection criterion in each table is shown in red.
+
+**Table 2: Overall GARCH-family selection, with and without the SPF forecast mean**
+
+| Criterion | Candidate means | Distribution | Model | Mean | LogLik | AIC | BIC |
+|---|---|---|---|---|---:|---:|---:|
+| AIC | All mean processes | Gaussian mixture | GJR-GARCH(1,1) | ARX(1,1) | 102.2136 | -184.4273 | -139.0314 |
+| AIC | Without SPF forecast | Gaussian mixture | GJR-GARCH(1,1) | ARX(1,1) | 102.2136 | -184.4273 | -139.0314 |
+| BIC | All mean processes | Student's $t$ | GARCH(1,1) | ARX(1,1) | 97.7611 | -181.5223 | -149.7452 |
+| BIC | Without SPF forecast | Student's $t$ | GARCH(1,1) | ARX(1,1) | 97.7611 | -181.5223 | -149.7452 |
+
+**Table 3: Model selection by AIC over all mean processes: GARCH vs GJR vs EGARCH**
 
 | Distribution | Family | Order | Mean | LogLik | AIC | BIC |
 |---|---|---|---|---:|---:|---:|
@@ -72,9 +77,23 @@ The Constant mean uses the professional forecast as the conditional mean and est
 | Gaussian mixture | GJR-GARCH | (1,1) | ARX(1,1) | 102.2136 | <span style="color:red">-184.4273</span> | -139.0314 |
 | Gaussian mixture | EGARCH | (1,1) | ARX(1,1) | 99.3683 | -178.7365 | -133.3407 |
 
-No model selected by AIC uses the Constant mean, so excluding it leaves the AIC selection unchanged.
+No model selected by AIC uses the SPF forecast mean, so the next table repeats the previous one.
 
-**Table 3: Model selection by BIC: GARCH vs GJR vs EGARCH**
+**Table 4: Model selection by AIC without the SPF forecast mean: GARCH vs GJR vs EGARCH**
+
+| Distribution | Family | Order | Mean | LogLik | AIC | BIC |
+|---|---|---|---|---:|---:|---:|
+| Normal | GARCH | (1,1) | ARX(1,1) | 72.5910 | -133.1821 | -105.9446 |
+| Normal | GJR-GARCH | (2,1) | ARX(1,1) | 77.4869 | -136.9738 | -96.1175 |
+| Normal | EGARCH | (2,1) | ARX(1,1) | 73.8485 | -129.6969 | -88.8407 |
+| Student's $t$ | GARCH | (1,1) | ARX(1,1) | 97.7611 | -181.5223 | -149.7452 |
+| Student's $t$ | GJR-GARCH | (1,1) | ARX(1,1) | 100.1943 | -184.3886 | -148.0719 |
+| Student's $t$ | EGARCH | (1,1) | ARX(1,1) | 96.3321 | -176.6642 | -140.3475 |
+| Gaussian mixture | GARCH | (1,1) | ARX(1,1) | 99.6274 | -181.2549 | -140.3986 |
+| Gaussian mixture | GJR-GARCH | (1,1) | ARX(1,1) | 102.2136 | <span style="color:red">-184.4273</span> | -139.0314 |
+| Gaussian mixture | EGARCH | (1,1) | ARX(1,1) | 99.3683 | -178.7365 | -133.3407 |
+
+**Table 5: Model selection by BIC over all mean processes: GARCH vs GJR vs EGARCH**
 
 | Distribution | Family | Order | Mean | LogLik | AIC | BIC |
 |---|---|---|---|---:|---:|---:|
@@ -88,7 +107,21 @@ No model selected by AIC uses the Constant mean, so excluding it leaves the AIC 
 | Gaussian mixture | GJR-GARCH | (1,1) | ARX(1,1) | 102.2136 | -184.4273 | -139.0314 |
 | Gaussian mixture | EGARCH | (1,1) | ARX(1,1) | 99.3683 | -178.7365 | -133.3407 |
 
-No model selected by BIC uses the Constant mean, so excluding it leaves the BIC selection unchanged.
+No model selected by BIC uses the SPF forecast mean, so the next table repeats the previous one.
+
+**Table 6: Model selection by BIC without the SPF forecast mean: GARCH vs GJR vs EGARCH**
+
+| Distribution | Family | Order | Mean | LogLik | AIC | BIC |
+|---|---|---|---|---:|---:|---:|
+| Normal | GARCH | (1,1) | ARX(1,1) | 72.5910 | -133.1821 | -105.9446 |
+| Normal | GJR-GARCH | (1,1) | ARX(1,1) | 74.2020 | -134.4039 | -102.6268 |
+| Normal | EGARCH | (2,1) | ARX(1,1) | 73.8485 | -129.6969 | -88.8407 |
+| Student's $t$ | GARCH | (1,1) | ARX(1,1) | 97.7611 | -181.5223 | <span style="color:red">-149.7452</span> |
+| Student's $t$ | GJR-GARCH | (1,1) | ARX(1,1) | 100.1943 | -184.3886 | -148.0719 |
+| Student's $t$ | EGARCH | (1,1) | ARX(1,1) | 96.3321 | -176.6642 | -140.3475 |
+| Gaussian mixture | GARCH | (1,1) | ARX(1,1) | 99.6274 | -181.2549 | -140.3986 |
+| Gaussian mixture | GJR-GARCH | (1,1) | ARX(1,1) | 102.2136 | -184.4273 | -139.0314 |
+| Gaussian mixture | EGARCH | (1,1) | ARX(1,1) | 99.3683 | -178.7365 | -133.3407 |
 
 ## All Model Results
 
@@ -106,18 +139,18 @@ No model selected by BIC uses the Constant mean, so excluding it leaves the BIC 
 | Normal | Zero | EGARCH(1,2) | -320.4916 | 650.9831 | 673.6811 |
 | Normal | Zero | EGARCH(2,1) | -319.1805 | 650.3610 | 677.5985 |
 | Normal | Zero | EGARCH(2,2) | -319.0733 | 652.1467 | 683.9238 |
-| Normal | Constant | GARCH(1,1) | 19.6528 | -33.3056 | -19.6868 |
-| Normal | Constant | GARCH(1,2) | 21.0226 | -34.0452 | -15.8868 |
-| Normal | Constant | GARCH(2,1) | 19.6528 | -31.3056 | -13.1472 |
-| Normal | Constant | GARCH(2,2) | 21.0226 | -32.0452 | -9.3472 |
-| Normal | Constant | GJR-GARCH(1,1) | 19.9204 | -31.8408 | -13.6824 |
-| Normal | Constant | GJR-GARCH(1,2) | 21.4918 | -32.9837 | -10.2858 |
-| Normal | Constant | GJR-GARCH(2,1) | 20.2213 | -28.4425 | -1.2050 |
-| Normal | Constant | GJR-GARCH(2,2) | 24.0727 | -34.1455 | -2.3684 |
-| Normal | Constant | EGARCH(1,1) | 14.9629 | -21.9258 | -3.7675 |
-| Normal | Constant | EGARCH(1,2) | 17.2697 | -24.5394 | -1.8415 |
-| Normal | Constant | EGARCH(2,1) | 23.7179 | -35.4359 | -8.1983 |
-| Normal | Constant | EGARCH(2,2) | 23.7179 | -33.4359 | -1.6588 |
+| Normal | SPF forecast | GARCH(1,1) | 19.6528 | -33.3056 | -19.6868 |
+| Normal | SPF forecast | GARCH(1,2) | 21.0226 | -34.0452 | -15.8868 |
+| Normal | SPF forecast | GARCH(2,1) | 19.6528 | -31.3056 | -13.1472 |
+| Normal | SPF forecast | GARCH(2,2) | 21.0226 | -32.0452 | -9.3472 |
+| Normal | SPF forecast | GJR-GARCH(1,1) | 19.9204 | -31.8408 | -13.6824 |
+| Normal | SPF forecast | GJR-GARCH(1,2) | 21.4918 | -32.9837 | -10.2858 |
+| Normal | SPF forecast | GJR-GARCH(2,1) | 20.2213 | -28.4425 | -1.2050 |
+| Normal | SPF forecast | GJR-GARCH(2,2) | 24.0727 | -34.1455 | -2.3684 |
+| Normal | SPF forecast | EGARCH(1,1) | 14.9629 | -21.9258 | -3.7675 |
+| Normal | SPF forecast | EGARCH(1,2) | 17.2697 | -24.5394 | -1.8415 |
+| Normal | SPF forecast | EGARCH(2,1) | 23.7179 | -35.4359 | -8.1983 |
+| Normal | SPF forecast | EGARCH(2,2) | 23.7179 | -33.4359 | -1.6588 |
 | Normal | ARX(1,0) | GARCH(1,1) | 38.1432 | -66.2865 | -43.5885 |
 | Normal | ARX(1,0) | GARCH(1,2) | 38.1668 | -64.3336 | -37.0961 |
 | Normal | ARX(1,0) | GARCH(2,1) | 38.1432 | -64.2865 | -37.0489 |
@@ -190,18 +223,18 @@ No model selected by BIC uses the Constant mean, so excluding it leaves the BIC 
 | Student's $t$ | Zero | EGARCH(1,2) | -320.5597 | 653.1194 | 680.3569 |
 | Student's $t$ | Zero | EGARCH(2,1) | -319.2675 | 652.5350 | 684.3121 |
 | Student's $t$ | Zero | EGARCH(2,2) | -319.1568 | 654.3136 | 690.6303 |
-| Student's $t$ | Constant | GARCH(1,1) | 37.5723 | -67.1445 | -48.9862 |
-| Student's $t$ | Constant | GARCH(1,2) | 38.5614 | -67.1228 | -44.4249 |
-| Student's $t$ | Constant | GARCH(2,1) | 37.5723 | -65.1445 | -42.4466 |
-| Student's $t$ | Constant | GARCH(2,2) | 38.5614 | -65.1228 | -37.8853 |
-| Student's $t$ | Constant | GJR-GARCH(1,1) | 38.6006 | -67.2011 | -44.5032 |
-| Student's $t$ | Constant | GJR-GARCH(1,2) | 39.8392 | -67.6785 | -40.4410 |
-| Student's $t$ | Constant | GJR-GARCH(2,1) | 38.6614 | -63.3227 | -31.5456 |
-| Student's $t$ | Constant | GJR-GARCH(2,2) | 40.8526 | -65.7052 | -29.3885 |
-| Student's $t$ | Constant | EGARCH(1,1) | 35.4115 | -60.8229 | -38.1250 |
-| Student's $t$ | Constant | EGARCH(1,2) | 37.1046 | -62.2091 | -34.9716 |
-| Student's $t$ | Constant | EGARCH(2,1) | 41.4660 | -68.9320 | -37.1549 |
-| Student's $t$ | Constant | EGARCH(2,2) | 41.4660 | -66.9320 | -30.6153 |
+| Student's $t$ | SPF forecast | GARCH(1,1) | 37.5723 | -67.1445 | -48.9862 |
+| Student's $t$ | SPF forecast | GARCH(1,2) | 38.5614 | -67.1228 | -44.4249 |
+| Student's $t$ | SPF forecast | GARCH(2,1) | 37.5723 | -65.1445 | -42.4466 |
+| Student's $t$ | SPF forecast | GARCH(2,2) | 38.5614 | -65.1228 | -37.8853 |
+| Student's $t$ | SPF forecast | GJR-GARCH(1,1) | 38.6006 | -67.2011 | -44.5032 |
+| Student's $t$ | SPF forecast | GJR-GARCH(1,2) | 39.8392 | -67.6785 | -40.4410 |
+| Student's $t$ | SPF forecast | GJR-GARCH(2,1) | 38.6614 | -63.3227 | -31.5456 |
+| Student's $t$ | SPF forecast | GJR-GARCH(2,2) | 40.8526 | -65.7052 | -29.3885 |
+| Student's $t$ | SPF forecast | EGARCH(1,1) | 35.4115 | -60.8229 | -38.1250 |
+| Student's $t$ | SPF forecast | EGARCH(1,2) | 37.1046 | -62.2091 | -34.9716 |
+| Student's $t$ | SPF forecast | EGARCH(2,1) | 41.4660 | -68.9320 | -37.1549 |
+| Student's $t$ | SPF forecast | EGARCH(2,2) | 41.4660 | -66.9320 | -30.6153 |
 | Student's $t$ | ARX(1,0) | GARCH(1,1) | 61.1154 | -110.2309 | -82.9933 |
 | Student's $t$ | ARX(1,0) | GARCH(1,2) | 61.1456 | -108.2911 | -76.5140 |
 | Student's $t$ | ARX(1,0) | GARCH(2,1) | 61.1154 | -108.2309 | -76.4538 |
@@ -274,18 +307,18 @@ No model selected by BIC uses the Constant mean, so excluding it leaves the BIC 
 | Gaussian mixture | Zero | EGARCH(1,2) | -320.1259 | 656.2517 | 692.5684 |
 | Gaussian mixture | Zero | EGARCH(2,1) | -318.7658 | 655.5317 | 696.3879 |
 | Gaussian mixture | Zero | EGARCH(2,2) | -318.7216 | 657.4433 | 702.8391 |
-| Gaussian mixture | Constant | GARCH(1,1) | 39.4976 | -66.9951 | -39.7576 |
-| Gaussian mixture | Constant | GARCH(1,2) | 40.9181 | -67.8363 | -36.0592 |
-| Gaussian mixture | Constant | GARCH(2,1) | 39.4976 | -64.9951 | -33.2180 |
-| Gaussian mixture | Constant | GARCH(2,2) | 40.9181 | -65.8363 | -29.5196 |
-| Gaussian mixture | Constant | GJR-GARCH(1,1) | 42.1330 | -70.2660 | -38.4889 |
-| Gaussian mixture | Constant | GJR-GARCH(1,2) | 43.7196 | -71.4392 | -35.1225 |
-| Gaussian mixture | Constant | GJR-GARCH(2,1) | 42.1330 | -66.2661 | -25.4098 |
-| Gaussian mixture | Constant | GJR-GARCH(2,2) | 43.8628 | -67.7257 | -22.3298 |
-| Gaussian mixture | Constant | EGARCH(1,1) | 40.1126 | -66.2252 | -34.4481 |
-| Gaussian mixture | Constant | EGARCH(1,2) | 41.8257 | -67.6514 | -31.3347 |
-| Gaussian mixture | Constant | EGARCH(2,1) | 44.0248 | -70.0495 | -29.1933 |
-| Gaussian mixture | Constant | EGARCH(2,2) | 44.0248 | -68.0495 | -22.6537 |
+| Gaussian mixture | SPF forecast | GARCH(1,1) | 39.4976 | -66.9951 | -39.7576 |
+| Gaussian mixture | SPF forecast | GARCH(1,2) | 40.9181 | -67.8363 | -36.0592 |
+| Gaussian mixture | SPF forecast | GARCH(2,1) | 39.4976 | -64.9951 | -33.2180 |
+| Gaussian mixture | SPF forecast | GARCH(2,2) | 40.9181 | -65.8363 | -29.5196 |
+| Gaussian mixture | SPF forecast | GJR-GARCH(1,1) | 42.1330 | -70.2660 | -38.4889 |
+| Gaussian mixture | SPF forecast | GJR-GARCH(1,2) | 43.7196 | -71.4392 | -35.1225 |
+| Gaussian mixture | SPF forecast | GJR-GARCH(2,1) | 42.1330 | -66.2661 | -25.4098 |
+| Gaussian mixture | SPF forecast | GJR-GARCH(2,2) | 43.8628 | -67.7257 | -22.3298 |
+| Gaussian mixture | SPF forecast | EGARCH(1,1) | 40.1126 | -66.2252 | -34.4481 |
+| Gaussian mixture | SPF forecast | EGARCH(1,2) | 41.8257 | -67.6514 | -31.3347 |
+| Gaussian mixture | SPF forecast | EGARCH(2,1) | 44.0248 | -70.0495 | -29.1933 |
+| Gaussian mixture | SPF forecast | EGARCH(2,2) | 44.0248 | -68.0495 | -22.6537 |
 | Gaussian mixture | ARX(1,0) | GARCH(1,1) | 62.3967 | -108.7934 | -72.4767 |
 | Gaussian mixture | ARX(1,0) | GARCH(1,2) | 62.4921 | -106.9843 | -66.1280 |
 | Gaussian mixture | ARX(1,0) | GARCH(2,1) | 62.3967 | -106.7934 | -65.9372 |
@@ -349,8 +382,7 @@ No model selected by BIC uses the Constant mean, so excluding it leaves the BIC 
 
 ## Best Models by Criterion and Volatility Family
 
-For each criterion and each volatility family, the selected model is the best across mean-process choices, orders, and distributions using stable & successful fits. Each criterion is followed by the selections with the Constant mean excluded, for the families whose selected model changes.
-The main result tables contain 252 reported model combinations.
+For each criterion and each volatility family, the selected model is the best admissible estimate across mean processes, orders, and distributions, among the 252 model combinations. Each criterion is followed by the selections without the SPF forecast mean, for the families whose selected model changes.
 
 ### AIC
 
@@ -492,9 +524,9 @@ Distribution parameters:
 | $\mu_1$ | 0.0096 | 0.0330 | 0.2916 | 0.7706 |
 | $\sigma_1^2$ | 0.5493 | 0.0654 | 8.3988 | 0.0000 |
 
-### AIC, excluding the Constant mean
+### AIC, without the SPF forecast mean
 
-None of the AIC-selected models above uses the Constant mean; excluding it leaves them unchanged.
+None of the AIC-selected models above uses the SPF forecast mean; excluding it leaves them unchanged.
 
 ### BIC
 
@@ -622,8 +654,8 @@ Distribution parameters:
 | $\beta_1$ | 0.8904 | 0.0493 | 18.0473 | 0.0000 |
 | $\nu$ | 4.7151 | 0.7452 | 6.3272 | 0.0000 |
 
-### BIC, excluding the Constant mean
+### BIC, without the SPF forecast mean
 
-None of the BIC-selected models above uses the Constant mean; excluding it leaves them unchanged.
+None of the BIC-selected models above uses the SPF forecast mean; excluding it leaves them unchanged.
 
 

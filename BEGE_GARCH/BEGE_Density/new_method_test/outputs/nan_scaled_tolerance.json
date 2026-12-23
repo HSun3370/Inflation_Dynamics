@@ -1,0 +1,10 @@
+{
+ "nan_points": 12,
+ "asymptotic_eligible_points": 1591,
+ "accepted_now": 932,
+ "accepted_scaled": 1010,
+ "newly_accepted": 78,
+ "newly_accepted_max_logpdf_error": 2.773958840407431e-11,
+ "nan_points_newly_accepted": 12,
+ "scaled_rule": "residual <= max(5e-13, 8 * eps * |log U|)"
+}

@@ -14,12 +14,13 @@ PROJECT_ROOT = SCRIPT_DIR.parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from BEGE_GARCH.BEGE_GARCH import _make_residual_function, bege_implied_variance, loglikedgam_constant
+from BEGE_GARCH.BEGE_GARCH import (
+    _make_residual_function, bege_implied_variance, bege_variance_band, loglikedgam_constant,
+)
 from BEGE_GARCH.bege_batch import (
     IMPLAUSIBLY_HIGH_LOGLIK_THRESHOLD,
     estimator_mean_type,
     seed_from_path as _batch_seed_from_path,
-    MONTHLY_TYPST_STYLE,
     TOP_MODELS_PER_MEAN,
     _append_path_quantile_table,
     _append_parameter_table as _shared_append_parameter_table,
@@ -337,6 +338,9 @@ def add_selection_diagnostics(df: pd.DataFrame, project_root: Path) -> pd.DataFr
             "selection_cond_var_median": np.nan,
             "selection_cond_var_max": np.nan,
             "selection_cond_var_mean": np.nan,
+            "selection_variance_band_lower": np.nan,
+            "selection_variance_band_upper": np.nan,
+            "selection_variance_band_ok": False,
         }
         diag.update(_empty_path_quantile_metrics())
         reasons = []
@@ -391,6 +395,15 @@ def add_selection_diagnostics(df: pd.DataFrame, project_root: Path) -> pd.DataFr
                 reasons.append("mean process is not stationary")
             if not np.isfinite(diag["selection_cond_var_min"]) or diag["selection_cond_var_min"] <= 0.0:
                 reasons.append("nonpositive conditional variance path")
+            # Variance band (user decision 2026-12-21), as in bege_batch.
+            band_lower, band_upper = bege_variance_band(residuals)
+            diag["selection_variance_band_lower"] = float(band_lower)
+            diag["selection_variance_band_upper"] = float(band_upper)
+            diag["selection_variance_band_ok"] = bool(
+                np.all(np.isfinite(cond_var)) and np.all(cond_var >= band_lower) and np.all(cond_var <= band_upper)
+            )
+            if not diag["selection_variance_band_ok"]:
+                reasons.append("conditional variance outside [1e-5, 1e5] x residual variance")
         except Exception as exc:
             reasons.append(f"diagnostics failed: {type(exc).__name__}: {exc}")
 
@@ -657,7 +670,6 @@ def write_markdown_summary(
         "#set page(margin: auto)",
         "```",
         "",
-        *(MONTHLY_TYPST_STYLE if data_frequency() == "monthly" else []),
         "# Constant BEGE Best Model Summary" + (" (Monthly)" if data_frequency() == "monthly" else ""),
         "",
         f"Generated: `{datetime.now().isoformat(timespec='seconds')}`",
@@ -716,6 +728,9 @@ def selection_diagnostics_view(df: pd.DataFrame) -> pd.DataFrame:
         "selection_reason",
         "selection_bounds_ok",
         "selection_mean_stationary",
+        "selection_variance_band_ok",
+        "selection_variance_band_lower",
+        "selection_variance_band_upper",
         "selection_loglik_upper_threshold",
         "selection_loglik_plausible",
         "selection_cond_var_min",

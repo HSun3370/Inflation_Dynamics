@@ -1,4 +1,4 @@
-"""Rank the admissible estimates of all model classes by AIC and BIC at each frequency.
+"""Compare the admissible estimates of all model classes by AIC and BIC at each frequency.
 
 Collects the reported estimates of every model class on the current effective samples:
 
@@ -7,13 +7,18 @@ Collects the reported estimates of every model class on the current effective sa
 * GARCH family: estimates whose `selection_status` is `passed_checks` (fallback estimates
   that failed the admissibility checks are excluded);
 * regime switching: estimates that passed all checks and final-solution verification;
-* BEGE: for each available specification and each mean process, the best estimate that
-  converged and passed the collection checks (`selection_eligible`).
+* BEGE: for each specification and each mean process, the best estimate that converged and
+  passed the collection checks (`selection_eligible`).
 
-Writes `model_comparison.md` (ranking summary with the top models by AIC and by BIC and the
-best estimate of each class; not part of the PDF report) and `model_ranking_<frequency>.csv`
-(all admissible estimates) next to this script. The abstract in `README.md` states the quarterly
-AIC and BIC winners; recheck it with this script whenever collected results change.
+Writes `model_ranking_<frequency>.csv` (every admissible estimate, all estimated means and
+BEGE specifications, with `mean` and `in_report` columns) and `model_comparison.md`, the
+Model Comparison section of the PDF report. The section covers the report scope only: the
+four report means (SPF forecast, ARX(1,1), ARX(2,1), ARX(2,2); Zero and the pure
+autoregressions are estimated but not reported) and the eight reported BEGE specifications.
+Every comparison is made for two candidate sets: all report means, and the report means
+without the SPF forecast mean (advisor request of 2026-11-25, restored by the user on
+2026-12-22). The abstract in `README.md` states the quarterly winners; recheck it with this
+script whenever collected results change.
 Run: python ModelComparison/compare_models.py
 """
 
@@ -32,7 +37,6 @@ sys.path.insert(0, str(ROOT / "MeanProcess"))
 from mean_process_ols import MODELS as OLS_MODELS  # noqa: E402
 
 TYPST_PREAMBLE = "```{raw:typst}\n#set page(margin: auto)\n```"
-GREY = '```{raw:typst}\n#set text(fill: rgb("#808080"))\n#show text: set text(fill: rgb("#808080"))\n```'
 TOP_N = 5
 LLF_HIT_TOL = 1e-3  # a start reaches the reported optimum if its log likelihood is within this tolerance
 FREQUENCIES = {"quarterly": ("Quarterly", ""), "monthly": ("Monthly", "_monthly")}
@@ -40,7 +44,7 @@ BEGE_SPECS = {
     "Constant_BEGE": "Constant BEGE",
     "Symmetric_BEGE": "Symmetric BEGE",
     "BadGood_BEGE": "BadGood BEGE",
-    "InflationDeflation_BEGE": "Inflation/Deflation BEGE-GJR",
+    "InflationDeflation_BEGE": "Inflation/Deflation BEGE",
     "ConstantP_BEGE": "Constant-p Full BEGE",
     "ConstantN_BEGE": "Constant-n Full BEGE",
     "Full_BEGE": "Full BEGE",
@@ -49,6 +53,15 @@ BEGE_SPECS = {
     "BEGE_EGARCH": "BEGE-EGARCH",
 }
 CLASS_ORDER = ["OLS", "GARCH family", "Regime switching", "BEGE"]
+# Report scope (user decision 2026-12-22): four mean processes and eight BEGE specifications.
+REPORT_MEANS = ("SPF forecast", "ARX(1,1)", "ARX(2,1)", "ARX(2,2)")
+SPF_FORECAST = "SPF forecast"
+UNREPORTED_BEGE = {"Symmetric-p/full-n BEGE", "Positive-only-p/full-n BEGE"}
+CANDIDATE_SETS = (("All mean processes", REPORT_MEANS),
+                  ("Without SPF forecast", tuple(m for m in REPORT_MEANS if m != SPF_FORECAST)))
+# Reader-facing mean labels (user decision 2026-12-22): the saved GARCH and regime-switching
+# results call the mean SPF_t "Constant"; it is reported as "SPF forecast".
+MEAN_DISPLAY = {"Constant": "SPF forecast"}
 
 
 def _true(series: pd.Series) -> pd.Series:
@@ -67,13 +80,14 @@ def ols_rows(df: pd.DataFrame) -> list[dict]:
     """Gaussian OLS likelihoods; k counts the regression coefficients and the innovation variance."""
     nobs = len(df)
     rows = []
-    # Means without coefficients: Zero (residual = inflation) and the SPF-anchored Constant.
-    for label, resid in (("Zero", df["Inflation"].to_numpy()), ("Constant", (df["Inflation"] - df["SPF"]).to_numpy())):
+    # Means without coefficients: Zero (residual = inflation) and the SPF forecast mean.
+    for label, resid in (("Zero", df["Inflation"].to_numpy()), ("SPF forecast", (df["Inflation"] - df["SPF"]).to_numpy())):
         llf = -0.5 * nobs * (np.log(2 * np.pi) + np.log(np.mean(resid**2)) + 1)
-        rows.append(dict(cls="OLS", model=f"{label}, Gaussian", **_criteria(llf, 1, nobs)))
+        rows.append(dict(cls="OLS", model=f"{label}, Gaussian", mean=label, **_criteria(llf, 1, nobs)))
     for label, (cols, _) in OLS_MODELS.items():
         fit = sm.OLS(df["Inflation"], sm.add_constant(df[cols])).fit()
-        rows.append(dict(cls="OLS", model=f"{label}, Gaussian", **_criteria(fit.llf, len(cols) + 2, nobs)))
+        rows.append(dict(cls="OLS", model=f"{label}, Gaussian", mean=label,
+                         **_criteria(fit.llf, len(cols) + 2, nobs)))
     return rows
 
 
@@ -83,8 +97,8 @@ def garch_rows(suffix: str, nobs: int) -> list[dict]:
         raise ValueError("GARCH estimates use a different effective sample.")
     g = g[g["selection_status"] == "passed_checks"]
     return [
-        dict(cls="GARCH family", model=f"{r.vol_spec}, {r.mean_label}, {r.distribution_label}",
-             llf=r.loglikelihood, k=int(r.num_parameters), aic=r.aic, bic=r.bic,
+        dict(cls="GARCH family", model=f"{r.vol_spec}, {MEAN_DISPLAY.get(r.mean_label, r.mean_label)}, {r.distribution_label}",
+             mean=MEAN_DISPLAY.get(r.mean_label, r.mean_label), llf=r.loglikelihood, k=int(r.num_parameters), aic=r.aic, bic=r.bic,
              hits=int(r.best_loglik_hits), starts=int(r.n_starts_requested))
         for r in g.itertuples()
     ]
@@ -111,8 +125,9 @@ def regime_switching_rows(suffix: str, nobs: int) -> list[dict]:
         valid = attempts.loc[attempts["model_label"] == r.model_label, "llf"]
         hits = int((valid >= r.llf - LLF_HIT_TOL).sum())
         k = int(round((r.aic + 2 * r.llf) / 2))
-        rows.append(dict(cls="Regime switching", model=f"{r.mean_process}, K={r.k_regimes}, {_switching_text(r)}",
-                         llf=r.llf, k=k, aic=r.aic, bic=r.bic, hits=hits, starts=len(valid)))
+        mean = MEAN_DISPLAY.get(r.mean_process, r.mean_process)
+        rows.append(dict(cls="Regime switching", model=f"{mean}, K={r.k_regimes}, {_switching_text(r)}",
+                         mean=mean, llf=r.llf, k=k, aic=r.aic, bic=r.bic, hits=hits, starts=len(valid)))
     return rows
 
 
@@ -128,8 +143,9 @@ def bege_rows(suffix: str) -> list[dict]:
         for mean, grp in ok.groupby("mean_type"):
             r = grp.sort_values("loglik", ascending=False).iloc[0]
             k = int(round((r.AIC + 2 * r.loglik) / 2))
-            mean = {"constant": "Constant", "zero": "Zero"}.get(str(mean).lower(), mean)
-            rows.append(dict(cls="BEGE", model=f"{title}, {mean}", llf=r.loglik, k=k, aic=r.AIC, bic=r.BIC))
+            mean = {"constant": "SPF forecast", "zero": "Zero"}.get(str(mean).lower(), mean)
+            rows.append(dict(cls="BEGE", model=f"{title}, {mean}", mean=mean, spec=title,
+                             llf=r.loglik, k=k, aic=r.AIC, bic=r.BIC))
     return rows
 
 
@@ -142,6 +158,7 @@ def ranking(frequency: str) -> tuple[pd.DataFrame, int, str]:
     implied_k = (table["aic"] + 2 * table["llf"]) / 2
     if not np.allclose(implied_k, table["k"], atol=1e-6):
         raise ValueError("AIC is inconsistent with the log likelihood and parameter count.")
+    table["in_report"] = table["mean"].isin(REPORT_MEANS) & ~table.get("spec", pd.Series(index=table.index)).isin(UNREPORTED_BEGE)
     table["aic_rank"] = table["aic"].rank(method="min").astype(int)
     table["bic_rank"] = table["bic"].rank(method="min").astype(int)
     return table.sort_values(["aic", "bic"]).reset_index(drop=True), nobs, sample
@@ -151,41 +168,72 @@ def _fmt(x: float) -> str:
     return f"{x:.4f}"
 
 
-def _top_table(table: pd.DataFrame, criterion: str) -> str:
-    other = "bic" if criterion == "aic" else "aic"
-    top = table.sort_values([criterion, other]).head(TOP_N)
-    lines = [f"| Rank | Model | Class | $k$ | LogLik | AIC | BIC | {other.upper()} rank |",
-             "|---:|---|---|---:|---:|---:|---:|---:|"]
-    for r in top.itertuples():
-        lines.append(f"| {getattr(r, criterion + '_rank')} | {r.model} | {r.cls} | {r.k} | {_fmt(r.llf)} | "
-                     f"{_fmt(r.aic)} | {_fmt(r.bic)} | {getattr(r, other + '_rank')} |")
-    return "\n".join(lines)
+def _red(text: str) -> str:
+    return f'<span style="color:red">{text}</span>'
 
 
-def _class_table(table: pd.DataFrame) -> str:
-    lines = ["| Class | Criterion | Best estimate in class | Value | Overall rank |",
-             "|---|---|---|---:|---:|"]
-    for cls in CLASS_ORDER:
-        sub = table[table["cls"] == cls]
-        for criterion in ("aic", "bic"):
-            best = sub.sort_values(criterion).iloc[0]
-            label = cls if criterion == "aic" else ""
-            lines.append(f"| {label} | {criterion.upper()} | {best.model} | {_fmt(best[criterion])} | "
-                         f"{best[criterion + '_rank']} of {len(table)} |")
-    return "\n".join(lines)
+def _pool(report: pd.DataFrame, means: tuple[str, ...]) -> pd.DataFrame:
+    return report[report["mean"].isin(means)]
 
 
-def _search_note(table: pd.DataFrame) -> str:
+def _selection_table(report: pd.DataFrame) -> tuple[str, dict]:
+    """Overall winner by each criterion for each candidate set."""
+    lines = ["| Criterion | Candidate means | Selected model | Class | $k$ | LogLik | AIC | BIC |",
+             "|---|---|---|---|---:|---:|---:|---:|"]
+    picks = {}
+    for criterion in ("aic", "bic"):
+        for label, means in CANDIDATE_SETS:
+            r = _pool(report, means).sort_values([criterion, "aic" if criterion == "bic" else "bic"]).iloc[0]
+            picks[(criterion, label)] = r
+            lines.append(f"| {criterion.upper()} | {label} | {r.model} | {r.cls} | {r.k} | {_fmt(r.llf)} | "
+                         f"{_fmt(r.aic)} | {_fmt(r.bic)} |")
+    return "\n".join(lines), picks
+
+
+def _class_table(report: pd.DataFrame, criterion: str) -> tuple[str, pd.DataFrame]:
+    """Best estimate of each class by `criterion`, over all report means and without SPF forecast."""
+    (label_a, means_a), (label_b, means_b) = CANDIDATE_SETS
+    name = criterion.upper()
+    lines = [f"| Class | {label_a} | {name} | {label_b} | {name} |", "|---|---|---:|---|---:|"]
+    best_a = {c: _pool(report[report["cls"] == c], means_a).sort_values(criterion).iloc[0] for c in CLASS_ORDER}
+    best_b = {c: _pool(report[report["cls"] == c], means_b).sort_values(criterion).iloc[0] for c in CLASS_ORDER}
+    min_a = min(r[criterion] for r in best_a.values())
+    min_b = min(r[criterion] for r in best_b.values())
+    for c in CLASS_ORDER:
+        a, b = best_a[c], best_b[c]
+        va = _red(_fmt(a[criterion])) if np.isclose(a[criterion], min_a) else _fmt(a[criterion])
+        vb = _red(_fmt(b[criterion])) if np.isclose(b[criterion], min_b) else _fmt(b[criterion])
+        model_b = "same" if a.model == b.model else b.model
+        lines.append(f"| {c} | {a.model} | {va} | {model_b} | {vb} |")
+    listed = pd.DataFrame(list(best_a.values()) + list(best_b.values()))
+    return "\n".join(lines), listed
+
+
+def _change_sentences(picks: dict) -> str:
+    (label_a, _), (label_b, _) = CANDIDATE_SETS
+    out = []
+    for criterion in ("aic", "bic"):
+        a, b = picks[(criterion, label_a)], picks[(criterion, label_b)]
+        name = criterion.upper()
+        if a.model == b.model and a.cls == b.cls:
+            out.append(f"{name} selects {a.model} ({a.cls}), with or without the SPF forecast mean.")
+        else:
+            out.append(f"{name} selects {a.model} ({a.cls}) over all mean processes and {b.model} "
+                       f"({b.cls}) without the SPF forecast mean; the {name} difference between the two "
+                       f"is {_fmt(b[criterion] - a[criterion])}.")
+    return " ".join(out)
+
+
+def _search_note(listed: pd.DataFrame) -> str:
     """How often the search reached the listed regime-switching optima, with GARCH for reference."""
-    listed = pd.concat([table.sort_values("aic").head(TOP_N), table.sort_values("bic").head(TOP_N)])
     listed = listed.drop_duplicates("model")
     rs = listed[listed["cls"] == "Regime switching"]
     garch = listed[listed["cls"] == "GARCH family"]
     if rs.empty:
         return ""
     items = "; ".join(f"{r.model}: {int(r.hits):,} of {int(r.starts):,} valid starts" for r in rs.itertuples())
-    note = ("Starts that reached the listed regime-switching optimum, with a log likelihood within "
-            f"$10^{{-3}}$ of it: {items}.")
+    note = ("Starts that reached the listed regime-switching optima, with a log likelihood within "
+            f"$10^{{-3}}$ of the optimum: {items}.")
     if not garch.empty:
         note += (f" For reference, the listed GARCH-family optima were reached by {int(garch['hits'].min()):,} "
                  f"to {int(garch['hits'].max()):,} of {int(garch['starts'].max()):,} starts.")
@@ -193,17 +241,25 @@ def _search_note(table: pd.DataFrame) -> str:
 
 
 def section(frequency: str, table: pd.DataFrame, nobs: int, sample: str) -> str:
-    counts = ", ".join(f"{(table['cls'] == c).sum()} {c}" for c in CLASS_ORDER)
+    report = table[table["in_report"]].copy()
+    counts = ", ".join(f"{(report['cls'] == c).sum()} {c}" for c in CLASS_ORDER)
+    n_spf = int((report["mean"] == SPF_FORECAST).sum())
     title = FREQUENCIES[frequency][0]
+    selection, picks = _selection_table(report)
+    aic_table, aic_listed = _class_table(report, "aic")
+    bic_table, bic_listed = _class_table(report, "bic")
     parts = [
         f"## {title} Comparison",
         f"The {frequency} comparison uses the effective sample {sample} ($N={nobs}$) and covers "
-        f"{len(table)} admissible estimates ({counts}).",
-        f"### Top {TOP_N} Models by AIC", _top_table(table, "aic"),
-        f"### Top {TOP_N} Models by BIC", _top_table(table, "bic"),
-        "### Best Estimate in Each Class", _class_table(table),
+        f"{len(report)} admissible estimates ({counts}); {n_spf} of them use the SPF forecast mean. "
+        + _change_sentences(picks),
+        f"**Selected models, with and without the SPF forecast mean ({frequency})**", selection,
+        f"**Best model of each class by AIC ({frequency})**", aic_table,
+        f"**Best model of each class by BIC ({frequency})**", bic_table,
+        "In the class tables, \"same\" means that excluding the SPF forecast mean leaves the class "
+        "winner unchanged, and the lowest value in each column is shown in red.",
     ]
-    note = _search_note(table)
+    note = _search_note(pd.concat([aic_listed, bic_listed]))
     if note:
         parts.append(note)
     return "\n\n".join(parts)
@@ -214,22 +270,23 @@ def main() -> None:
     for frequency in FREQUENCIES:
         table, nobs, sample = ranking(frequency)
         table.to_csv(HERE / f"model_ranking_{frequency}.csv", index=False)
-        if frequency == "monthly":
-            sections.append(GREY)
         sections.append(section(frequency, table, nobs, sample))
     intro = (
         "# Model Comparison\n\n"
-        "This section ranks the admissible estimates of all model classes at each frequency. All "
+        "This section compares the admissible estimates of all model classes at each frequency. All "
         "models at a given frequency use the same effective sample and the residual definition "
         "$u_t=\\pi_t-\\hat{\\pi}_t$, so their log likelihoods are comparable. Each information "
         "criterion counts every estimated parameter $k$, including variance, distribution, and "
         "transition parameters: $\\mathrm{AIC}=2k-2\\,\\mathrm{LogLik}$ and "
         "$\\mathrm{BIC}=k\\ln N-2\\,\\mathrm{LogLik}$; lower values are better. OLS denotes the "
-        "mean processes with constant Gaussian innovations. Only estimates that passed the "
-        "admissibility checks of their class enter the ranking: GARCH-family fallback estimates, "
-        "unverified regime-switching estimates, and BEGE estimates that failed the collection "
-        "checks are excluded. For BEGE, the best eligible estimate of each specification and mean "
-        "process enters.\n\n"
+        "mean processes with constant Gaussian innovations. Only estimates that pass the "
+        "admissibility checks of their class enter the comparison; for BEGE, the best admissible "
+        "estimate of each specification and mean process enters.\n\n"
+        "Every comparison is made for two sets of candidate mean processes: all mean processes "
+        "(SPF forecast, ARX(1,1), ARX(2,1), and ARX(2,2)), and the three ARX mean processes without "
+        "the SPF forecast mean. The SPF forecast mean takes the professional forecast as the "
+        "conditional mean and has no estimated mean coefficients. The OLS regressions reject it and "
+        "its residuals remain autocorrelated, but its small parameter count can favor it under BIC.\n\n"
         "The Gaussian regime-switching likelihood is unbounded because no variance floor is "
         "imposed, so the regime-switching estimates are verified local maxima rather than global "
         "maxima. The number of starts that reached each listed regime-switching optimum indicates "

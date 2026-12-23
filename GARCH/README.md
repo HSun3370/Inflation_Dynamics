@@ -74,7 +74,7 @@ $$
 \operatorname{Var}(\hat\gamma_i)=\operatorname{Var}(\hat\alpha_i)+\operatorname{Var}(\widehat{\gamma_i-\alpha_i})+2\operatorname{Cov}(\hat\alpha_i,\widehat{\gamma_i-\alpha_i}).
 $$
 
-For each distribution and volatility family, the results reports select the admissible model with the lowest AIC and the lowest BIC across all mean processes and orders, and list its order, mean process, log likelihood, AIC, and BIC. Because the Constant mean estimates no mean coefficients and is rejected by the OLS regressions, each criterion's selection is repeated with the Constant mean excluded from the candidates; when no selected model uses the Constant mean, the report states that the selection is unchanged instead of repeating the table. The detailed best models by criterion and volatility family are likewise followed by the Constant-excluded selections for the families whose selected model changes.
+For each distribution and volatility family, the results reports select the admissible model with the lowest AIC and the lowest BIC across all mean processes and orders, and list its order, mean process, log likelihood, AIC, and BIC. Each selection is reported twice: with every mean process as a candidate, and without the SPF forecast mean, which the OLS regressions reject.
 
 ### Running the search on the CBS Grid
 
@@ -164,11 +164,6 @@ and the sample log-likelihood is
 $$
 \ln L(\theta) \;=\; -\sum_{t=1}^{T}\ln\sigma_t \;+\; \sum_{t=1}^{T}\ln \left[\,p_1\,\varphi(z_t;\,\mu_1,\sigma_1^{2}) \;+\; p_2\,\varphi(z_t;\,\mu_2,\sigma_2^{2})\right].
 $$
-
-```{raw:typst}
-#set text(fill: rgb("#808080"))
-#show text: set text(fill: rgb("#808080"))
-```
 
 ## Monthly Estimation
 

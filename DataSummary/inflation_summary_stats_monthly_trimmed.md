@@ -2,11 +2,6 @@
 #set page(margin: auto)
 ```
 
-```{raw:typst}
-#set text(fill: rgb("#808080"))
-#show text: set text(fill: rgb("#808080"))
-```
-
 # Inflation Summary Statistics (Monthly, Trimmed)
 
 Data vintage 2026-10-20 (`Aggregate_CPI_inflation_20261020.xlsx`).

@@ -18,7 +18,7 @@ No conditional mean and no estimated coefficients. Residuals $u_{t+1} = \pi_{t+1
 - AIC: **770.228**, BIC: **773.667**
 - Residual skewness: **0.407**, excess kurtosis: **4.206**
 
-**Constant**:
+**SPF forecast**:
 
 $$
 \hat{\pi}_{t+1} = SPF_t

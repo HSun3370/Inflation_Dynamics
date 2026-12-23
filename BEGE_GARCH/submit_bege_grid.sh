@@ -8,6 +8,10 @@
 #
 #   bash submit_bege_grid.sh                      # all specifications, quarterly and monthly
 #   SPECS="Full_BEGE" FREQUENCIES=monthly bash submit_bege_grid.sh
+#
+# The searches use the exact density of BEGE_Density/BEGE_density_exact.py (the default since
+# 2026-12-21; see cbs_grid.sh). BEGE_DENSITY=stabilized runs the same search with the earlier
+# stabilized density and writes it to separate raw-output and results_stabilized folders.
 set -euo pipefail
 
 BEGE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

@@ -9,23 +9,33 @@ compares every (specification, mean process) pair by information criteria:
   highest log likelihood among saved results that converged and passed the collection
   checks, `selection_eligible`);
 * it tabulates LogLik, the parameter count k, AIC and BIC for all pairs;
-* it selects the AIC- and BIC-best pair, over all mean processes and with the
-  SPF-only Constant mean excluded (that mean is strongly rejected by the OLS
-  regressions and leaves autocorrelated residuals);
+* it selects the AIC- and BIC-best pair for two candidate sets of means: all report means,
+  and the report means without the SPF forecast mean, which the OLS regressions reject
+  (advisor request of 2026-11-25, restored by the user on 2026-12-22);
 * it computes standard errors only for the selected estimates and reports their
   parameters, equations and path quantiles.
 
 Scope. The comparison covers the eight specifications printed in the report (the five
 canonical specifications plus Constant-p Full, Constant-n Full and BEGE-EGARCH) and the
-five mean processes of the report: Zero (no conditional mean, added 2026-11-29), Constant,
-ARX(1,1), ARX(2,1), ARX(2,2). The pure
-autoregressions ARX(1,0) and ARX(2,0) were archived from the report on 2026-11-14, and
-the Symmetric-p/full-n and Positive-only-p/full-n extensions were withdrawn from it on
-2026-11-15; their saved searches are unchanged and are not ranked here.
+four mean processes of the report: SPF forecast (the conditional mean is SPF_t; internal
+key `constant`; named "Constant" until 2026-12-22), ARX(1,1), ARX(2,1), ARX(2,2).
+all_combinations.csv also keeps the Zero mean (no conditional mean, added 2026-11-29),
+which was dropped from the report on 2026-12-22. The pure autoregressions ARX(1,0) and
+ARX(2,0) were archived from the report on 2026-11-14, and the Symmetric-p/full-n and
+Positive-only-p/full-n extensions were withdrawn from it on 2026-11-15; their saved
+searches are unchanged and are not ranked here.
 
 Run (project environment): python BEGE_GARCH/model_selection/select_bege_models.py [--frequency quarterly|monthly]
 Writes BEGE_GARCH/model_selection/README.md (quarterly) or README_monthly.md (monthly), and
 results/ or results_monthly/ with all_combinations.csv and selected_models_with_se.csv.
+
+Density. The default, ``--density exact`` (user decision 2026-12-21), ranks the searches
+run with the exact density of BEGE_Density/BEGE_density_exact.py, reading each
+specification's results/ or results_monthly/ and computing the standard errors with the same
+density. ``--density stabilized`` (or BEGE_DENSITY=stabilized) ranks a search run with the
+earlier stabilized density instead: it reads results_stabilized/ or
+results_stabilized_monthly/ and writes README_stabilized.md or README_stabilized_monthly.md
+and results_stabilized/ or results_stabilized_monthly/ here.
 """
 
 from __future__ import annotations
@@ -59,15 +69,42 @@ SPECS = {
     "Full_BEGE": ("Full BEGE", "full"),
     "BEGE_EGARCH": ("BEGE-EGARCH", "full_egarch"),
 }
-REPORT_MEANS = ["zero", "constant", "ARX(1,1)", "ARX(2,1)", "ARX(2,2)"]
-ANCHORED_MEAN = "constant"
-CHECK_COLUMNS = ["selection_bounds_ok", "selection_constraints_ok", "selection_mean_stationary"]
+# Means tabulated in all_combinations.csv. The report menu (user decision 2026-12-22) drops
+# Zero, whose estimates stay in that CSV, and every selection is made over two candidate sets:
+# the report means, and the report means without the SPF forecast mean (internal key
+# "constant"), which the OLS regressions reject (advisor request of 2026-11-25, restored by
+# the user on 2026-12-22).
+TABULATED_MEANS = ["zero", "constant", "ARX(1,1)", "ARX(2,1)", "ARX(2,2)"]
+REPORT_MEANS = ["constant", "ARX(1,1)", "ARX(2,1)", "ARX(2,2)"]
+SPF_FORECAST = "constant"
+assert len(REPORT_MEANS) == 4, "the README text below says four mean processes"
+CANDIDATE_SETS = (("All mean processes", tuple(REPORT_MEANS)),
+                  ("Without SPF forecast", tuple(m for m in REPORT_MEANS if m != SPF_FORECAST)))
+CHECK_COLUMNS = ["selection_bounds_ok", "selection_constraints_ok", "selection_mean_stationary",
+                 "selection_variance_band_ok"]  # band column: collections made after 2026-12-21 only
 CRITERIA = (("AIC", "AIC"), ("BIC", "BIC"))
-POOLS = (("All means", False), ("Excluding Constant", True))
 PREAMBLE = "```{raw:typst}\n#set page(margin: auto)\n```\n"
+DENSITIES = ("stabilized", "exact")
+DENSITY = "exact"  # set by run(); selects the folders read and written
+
+
+def density_tag() -> str:
+    return "" if DENSITY == "exact" else f"_{DENSITY}"
+
+
+def results_folder(frequency: str) -> str:
+    return f"results{density_tag()}" + ("" if frequency == "quarterly" else "_monthly")
 
 
 def mean_label(mean_type: str) -> str:
+    """Reader-facing label of a mean process (user decision 2026-12-22: the mean
+    $\\hat\\pi_{t+1}=SPF_t$, internal key `constant`, is called "SPF forecast")."""
+    return {"constant": "SPF forecast", "zero": "Zero"}.get(mean_type, mean_type)
+
+
+def csv_mean_label(mean_type: str) -> str:
+    """Mean label written to all_combinations.csv. It keeps the saved-results name
+    `Constant`, so the CSVs stay comparable with the archived stabilized-density ones."""
     return {"constant": "Constant", "zero": "Zero"}.get(mean_type, mean_type)
 
 
@@ -76,7 +113,7 @@ def _true(series: pd.Series) -> pd.Series:
 
 
 def results_dir(folder: str, frequency: str) -> Path:
-    return BEGE_DIR / folder / ("results" if frequency == "quarterly" else "results_monthly")
+    return BEGE_DIR / folder / results_folder(frequency)
 
 
 def best_pairs(frequency: str, nobs: int) -> pd.DataFrame:
@@ -86,7 +123,7 @@ def best_pairs(frequency: str, nobs: int) -> pd.DataFrame:
         res = results_dir(folder, frequency)
         diag = pd.read_csv(res / "selection_diagnostics.csv")
         eligible = diag[_true(diag["success"]) & _true(diag["selection_eligible"])]
-        for mean in REPORT_MEANS:
+        for mean in TABULATED_MEANS:
             cand = pd.read_csv(res / "by_mean" / f"{bb.mean_file_stem(mean)}.csv")
             if cand.empty:
                 raise ValueError(f"{folder} {frequency}: no eligible {mean} estimate.")
@@ -96,7 +133,8 @@ def best_pairs(frequency: str, nobs: int) -> pd.DataFrame:
             if (int(check["seed"]), int(check["draw"])) != (int(best["seed"]), int(best["draw"])) \
                     or not np.isclose(check["loglik"], best["loglik"], atol=1e-8):
                 raise ValueError(f"{folder} {frequency} {mean}: by-mean best differs from selection diagnostics.")
-            # Constant BEGE has no shape recursion, hence no stability-constraint column.
+            # Constant BEGE has no shape recursion, hence no stability-constraint column; collections
+            # made before the variance band (2026-12-21) have no band column.
             failed = [c for c in CHECK_COLUMNS
                       if c in check.index and not _true(pd.Series([check[c]])).iloc[0]]
             if failed:
@@ -110,11 +148,12 @@ def best_pairs(frequency: str, nobs: int) -> pd.DataFrame:
 
 
 def selections(table: pd.DataFrame) -> list[dict]:
+    """The AIC- and BIC-best pair over every specification, for each candidate set of means."""
     out = []
     for name, col in CRITERIA:
-        for pool_label, exclude in POOLS:
-            pool = table[table["mean_type"] != ANCHORED_MEAN] if exclude else table
-            out.append(dict(criterion=name, pool=pool_label, index=pool[col].idxmin()))
+        for label, means in CANDIDATE_SETS:
+            pool = table[table["mean_type"].isin(means)]
+            out.append(dict(criterion=name, candidates=label, index=pool[col].idxmin()))
     return out
 
 
@@ -149,6 +188,7 @@ def _red(text: str) -> str:
 
 
 def all_pairs_table(table: pd.DataFrame) -> list[str]:
+    table = table[table["mean_type"].isin(REPORT_MEANS)]
     min_aic, min_bic = table["AIC"].min(), table["BIC"].min()
     lines = ["**BEGE estimates by specification and mean process**", "",
              "| Specification | Mean | $k$ | LogLik | AIC | BIC |", "|---|---|---:|---:|---:|---:|"]
@@ -157,48 +197,57 @@ def all_pairs_table(table: pd.DataFrame) -> list[str]:
         bic = _red(_fmt(r["BIC"])) if np.isclose(r["BIC"], min_bic) else _fmt(r["BIC"])
         lines.append(f"| {r['specification']} | {mean_label(r['mean_type'])} | {r['k']} | "
                      f"{_fmt(r['loglik'])} | {aic} | {bic} |")
+    lines.extend(["", "Note: $k$ is the number of estimated parameters, the mean-process coefficients plus "
+                  "the BEGE volatility parameters (including the scales $\\sigma_p$ and $\\sigma_n$)."])
     return lines
 
 
 def selection_table(table: pd.DataFrame, chosen: list[dict]) -> list[str]:
-    lines = ["**Selected BEGE models**", "",
+    lines = ["**Selected BEGE models, with and without the SPF forecast mean**", "",
              "| Criterion | Candidate means | Specification | Mean | $k$ | LogLik | AIC | BIC |",
              "|---|---|---|---|---:|---:|---:|---:|"]
     for s in chosen:
         r = table.loc[s["index"]]
-        lines.append(f"| {s['criterion']} | {s['pool']} | {r['specification']} | {mean_label(r['mean_type'])} | "
-                     f"{r['k']} | {_fmt(r['loglik'])} | {_fmt(r['AIC'])} | {_fmt(r['BIC'])} |")
+        lines.append(f"| {s['criterion']} | {s['candidates']} | {r['specification']} | "
+                     f"{mean_label(r['mean_type'])} | {r['k']} | {_fmt(r['loglik'])} | "
+                     f"{_fmt(r['AIC'])} | {_fmt(r['BIC'])} |")
     return lines
 
 
+def _set_phrase(labels: list[str]) -> str:
+    if len(labels) == len(CANDIDATE_SETS):
+        return "with and without the SPF forecast mean"
+    return "over all mean processes" if labels[0] == CANDIDATE_SETS[0][0] else "without the SPF forecast mean"
+
+
 def _selected_by(index: int, chosen: list[dict]) -> str:
-    scopes = {}
+    """Criteria and candidate sets that select the estimate at `index`, in words."""
+    phrases = {}
     for name, _ in CRITERIA:
-        pools = [s["pool"] for s in chosen if s["criterion"] == name and s["index"] == index]
-        if len(pools) == 2:
-            scopes[name] = "over all means and with the Constant mean excluded"
-        elif pools == ["All means"]:
-            scopes[name] = "over all means"
-        elif pools:
-            scopes[name] = "with the Constant mean excluded"
-    if len(scopes) == 2 and len(set(scopes.values())) == 1:
-        return f"AIC and BIC, {scopes['AIC']}"
-    return " and by ".join(f"{name}, {scope}" for name, scope in scopes.items())
+        labels = [s["candidates"] for s in chosen if s["index"] == index and s["criterion"] == name]
+        if labels:
+            phrases[name] = _set_phrase(labels)
+    if len(set(phrases.values())) == 1 and len(phrases) > 1:
+        return " and ".join(phrases) + ", " + next(iter(phrases.values()))
+    return "; ".join(f"{name}, {phrase}" if phrase.startswith("with ") else f"{name} {phrase}"
+                     for name, phrase in phrases.items())
 
 
 def selection_summary(table: pd.DataFrame, chosen: list[dict]) -> str:
     sentences = []
     for name, _ in CRITERIA:
-        best_all, best_ex = (s["index"] for s in chosen if s["criterion"] == name)
-        r = table.loc[best_all]
-        text = f"{name} selects {r['specification']} with the {mean_label(r['mean_type'])} mean"
-        if best_all == best_ex:
-            text += ", which does not use the Constant mean."
+        picks = [s for s in chosen if s["criterion"] == name]
+        rows = [table.loc[s["index"]] for s in picks]
+        if len(set(s["index"] for s in picks)) == 1:
+            r = rows[0]
+            sentences.append(f"{name} selects {r['specification']} with the {mean_label(r['mean_type'])} "
+                             "mean, with or without the SPF forecast mean.")
         else:
-            e = table.loc[best_ex]
-            text += (f"; excluding the Constant mean, it selects {e['specification']} with the "
-                     f"{mean_label(e['mean_type'])} mean.")
-        sentences.append(text)
+            a, b = rows
+            sentences.append(f"{name} selects {a['specification']} with the {mean_label(a['mean_type'])} "
+                             f"mean over all mean processes, and {b['specification']} with the "
+                             f"{mean_label(b['mean_type'])} mean without the SPF forecast mean "
+                             f"({name} {_fmt(b[name])} against {_fmt(a[name])}).")
     return " ".join(sentences)
 
 
@@ -219,16 +268,20 @@ def selected_model_section(row: dict, chosen_by: str, nobs: int, period: str) ->
     return lines
 
 
-def run(frequency: str) -> None:
+def run(frequency: str, density: str = "exact") -> None:
+    global DENSITY
+    DENSITY = density
     os.environ["BEGE_FREQUENCY"] = frequency
+    # Standard errors evaluate the likelihood with the density of the search being ranked.
+    os.environ["BEGE_DENSITY"] = density
     nobs, period = bb.effective_sample_period(ROOT)
     table = best_pairs(frequency, nobs)
     chosen = selections(table)
 
-    out = OUT_DIR / ("results" if frequency == "quarterly" else "results_monthly")
+    out = OUT_DIR / results_folder(frequency)
     out.mkdir(parents=True, exist_ok=True)
     columns = ["specification", "mean_type", "k", "loglik", "AIC", "BIC", "seed", "draw"]
-    table[columns].assign(mean_type=table["mean_type"].map(mean_label)).to_csv(
+    table[columns].assign(mean_type=table["mean_type"].map(csv_mean_label)).to_csv(
         out / "all_combinations.csv", index=False)
 
     selected_rows = []
@@ -242,14 +295,21 @@ def run(frequency: str) -> None:
     pd.DataFrame(selected_rows).to_csv(out / "selected_models_with_se.csv", index=False)
 
     monthly = frequency == "monthly"
-    lines = [PREAMBLE, *(bb.MONTHLY_TYPST_STYLE if monthly else []),
+    lines = [PREAMBLE,
              f"# BEGE Model Selection{' (Monthly)' if monthly else ''}", "",
              f"Effective sample: {period} ({nobs} observations).", "",
-             "Each BEGE specification is estimated with each of the five mean processes, from 10,000 "
+             *(["Density: every likelihood, collection check and standard error below uses the exact "
+                "BEGE density, the closed form with a certified evaluation of the confluent "
+                "hypergeometric function (`BEGE_Density/BEGE_density_exact.py`), with no "
+                "saddlepoint or Gaussian substitution.", ""] if density == "exact" else [
+                "Density: every likelihood, collection check and standard error below uses the "
+                "stabilized BEGE density (`BEGE_Density/BEGE_density.py`, `BEGE_DENSITY=stabilized`).", ""]),
+             "Each BEGE specification is estimated with each of the four mean processes, from 10,000 "
              "starting points per pair. For every pair, the table below reports the highest log "
              "likelihood among the saved results that pass the collection checks: optimizer "
              "convergence, parameter bounds, BEGE stability, finite and positive shape and variance "
-             "paths, and mean-process stationarity. $k$ counts all estimated parameters; "
+             "paths, a conditional variance between $10^{-5}$ and $10^{5}$ times the residual "
+             "variance at every date, and mean-process stationarity. $k$ counts all estimated parameters; "
              "$\\mathrm{AIC}=2k-2\\,\\mathrm{LogLik}$ and $\\mathrm{BIC}=k\\ln N-2\\,\\mathrm{LogLik}$, "
              "and lower values are preferred. All pairs use the same effective sample and residual "
              "definition, so their log likelihoods are comparable. The lowest AIC and the lowest BIC "
@@ -257,17 +317,18 @@ def run(frequency: str) -> None:
              "## All Specifications and Mean Processes", "",
              *all_pairs_table(table), "",
              "## Selected Models", "",
-             "The Constant mean uses the professional forecast as the conditional mean and estimates "
-             "no mean coefficients. The OLS regressions reject it, and its residuals remain "
-             "autocorrelated, so the selection is also reported with the Constant mean excluded "
-             "from the candidates. " + selection_summary(table, chosen), "",
+             "Each selection is made over two sets of candidate mean processes: all mean processes, "
+             "and the ARX mean processes without the SPF forecast mean. The SPF forecast mean takes "
+             "the professional forecast as the conditional mean and has no estimated mean "
+             "coefficients; the OLS regressions reject it and its residuals remain autocorrelated. "
+             + selection_summary(table, chosen), "",
              *selection_table(table, chosen), "",
              "## Estimates of the Selected Models", "",
              "Standard errors are computed for the selected estimates only, as described under "
              "Standard Errors.", ""]
     for row in selected_rows:
         lines.extend(selected_model_section(row, row["selected_by"], nobs, period))
-    readme = OUT_DIR / ("README_monthly.md" if monthly else "README.md")
+    readme = OUT_DIR / f"README{density_tag()}{'_monthly' if monthly else ''}.md"
     readme.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     print(f"Wrote {readme}, {out / 'all_combinations.csv'}, {out / 'selected_models_with_se.csv'}")
 
@@ -275,9 +336,12 @@ def run(frequency: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--frequency", choices=["quarterly", "monthly", "both"], default="both")
+    parser.add_argument("--density", choices=DENSITIES,
+                        default=os.environ.get("BEGE_DENSITY", "").strip().lower() or "exact",
+                        help="density of the search to rank (default: BEGE_DENSITY or exact)")
     args = parser.parse_args()
     for frequency in (["quarterly", "monthly"] if args.frequency == "both" else [args.frequency]):
-        run(frequency)
+        run(frequency, args.density)
 
 
 if __name__ == "__main__":

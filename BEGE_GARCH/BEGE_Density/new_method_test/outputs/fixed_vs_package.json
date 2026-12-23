@@ -1,0 +1,22 @@
+{
+ "points": 18719,
+ "identical": 18315,
+ "both_nonfinite": 0,
+ "package_nan_now_finite": 12,
+ "changed_finite": 392,
+ "changed_finite_by_experiment": {
+  "stress": 79,
+  "threshold": 313
+ },
+ "changed_finite_routes": {
+  "hyperu.asymptotic": 347,
+  "hyperu.terminal_integral.boundary": 45
+ },
+ "changed_total_shape_min": 0.0005633997668701,
+ "changed_total_shape_max": 10330.447288272379,
+ "changed_max_err_package": 2.0743229356412485e-10,
+ "changed_max_err_fixed": 1.825450901549175e-11,
+ "changed_better": 356,
+ "changed_worse": 32,
+ "changed_max_worsening": 1.4551915228366852e-11
+}

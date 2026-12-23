@@ -1,0 +1,17 @@
+frequency,likelihood,criterion,pool,specification,mean_type,value
+monthly,loglik_stored,AIC,All means,Symmetric BEGE,"ARX(1,1)",-188.451511
+monthly,loglik_stored,AIC,Excluding Constant,Symmetric BEGE,"ARX(1,1)",-188.451511
+monthly,loglik_stored,BIC,All means,Symmetric BEGE,"ARX(1,1)",-143.055651
+monthly,loglik_stored,BIC,Excluding Constant,Symmetric BEGE,"ARX(1,1)",-143.055651
+monthly,loglik_new,AIC,All means,Symmetric BEGE,"ARX(1,1)",-188.497285
+monthly,loglik_new,AIC,Excluding Constant,Symmetric BEGE,"ARX(1,1)",-188.497285
+monthly,loglik_new,BIC,All means,Symmetric BEGE,"ARX(1,1)",-143.101426
+monthly,loglik_new,BIC,Excluding Constant,Symmetric BEGE,"ARX(1,1)",-143.101426
+quarterly,loglik_stored,AIC,All means,BEGE-EGARCH,"ARX(1,1)",360.683250
+quarterly,loglik_stored,AIC,Excluding Constant,BEGE-EGARCH,"ARX(1,1)",360.683250
+quarterly,loglik_stored,BIC,All means,Constant-p Full BEGE,constant,399.046217
+quarterly,loglik_stored,BIC,Excluding Constant,Constant-p Full BEGE,"ARX(1,1)",401.511935
+quarterly,loglik_new,AIC,All means,BEGE-EGARCH,"ARX(1,1)",360.683250
+quarterly,loglik_new,AIC,Excluding Constant,BEGE-EGARCH,"ARX(1,1)",360.683250
+quarterly,loglik_new,BIC,All means,Constant-p Full BEGE,constant,399.046217
+quarterly,loglik_new,BIC,Excluding Constant,Constant-p Full BEGE,"ARX(1,1)",401.511935

@@ -1,0 +1,855 @@
+--- Justin_Code/src/bege_current/density.py	2026-12-19 20:50:12.457165266 -0500
++++ BEGE_density_exact.py	2026-12-21 11:09:46.742433586 -0500
+@@ -19,6 +19,58 @@
+ clean implementation of the defining integral, not a copy of their MATLAB
+ code. Only the current certified analytical policy and its positive-integral
+ fallback are included in this handoff module.
++
++Project copy (Inflation_Dynamics, 2026-12-20; item 5 added 2026-12-21)
++----------------------------------------------------------------------
++This file is ``bege_current/density.py`` of the coauthor's package
++(``BEGE_GARCH/BEGE_Density/Justin_Code``, version 1.0.0) with the changes
++below, which remove its NaN results at large shapes, catch a silent error of
++its terminal integral, speed that integral up, and replace the closed form
++where its rounding error is large. Everything else is unchanged, and the
++package itself is left as received;
++``new_method_test/bege_current_fix.patch`` lists the differences.
++
++1. Rounding-aware recurrence certificate. The large-parameter expansion is
++   accepted when the residual of ``a U(a+1,b,z) + U(a,b-1,z) = U(a,b,z)`` is
++   below ``max(5e-13, 8 eps max|log U|)`` instead of the fixed ``5e-13``. The
++   residual is formed from three double-precision values of ``log U``, so its
++   rounding error alone is of order ``eps |log U|`` and the fixed tolerance can
++   never be met once ``|log U|`` is in the thousands, even when the expansion is
++   correct. The first-omitted-term check (``1e-11``) is unchanged.
++2. Narrow peaks. The package's positive integral splits the real line only at
++   the saddle point, so a peak much narrower than its first quadrature nodes
++   (log-scale width about ``1e-4`` at shapes near ``1e9``) can be missed: it then
++   returns a far too small, finite value with a small error estimate. Peaks
++   narrower than ``0.02`` go straight to the windowed integral of item 3, and
++   every other result must satisfy an exact lower bound implied by the
++   unimodality of the integrand (``_integral_meets_peak_bound``).
++3. Terminal-integral fallbacks. When the positive integral fails its own error
++   check, raises an integration warning, or fails the bound of item 2, it is
++   recomputed on fixed windows around the saddle point, with the slowly
++   decaying left tail mapped to a bounded integrand on ``(0, 1]``, and accepted
++   if its error estimate is below ``1e-10`` relative (raised to the rounding
++   floor of the integrand where that is larger), which bounds the error in
++   ``log U`` by about that amount. If that also fails, the same integral is
++   evaluated in 30-digit ``mpmath`` arithmetic on finite intervals. The
++   original package returned ``NaN`` in both cases.
++4. Speed and logs. The integrands of the positive integrals are compiled
++   (numba ``cfunc`` passed to ``quad`` as a ``LowLevelCallable``). They compute
++   the same expressions in the same order, so QUADPACK runs the same rule; on
++   the test points the values are bit-identical, and each integral is about 20
++   times faster. Floating-point overflow inside the terminal route, whose
++   limit (``exp -> inf``, log integrand ``-inf``) is the correct value, no longer
++   writes a numpy warning per evaluation.
++5. Large shapes. The closed form adds terms of size ``(p+n) log(p+n)`` that
++   cancel to a result of order one, so its rounding error is about
++   ``eps (p+n) log(p+n)``: 1e-4 per observation near shape 1e10, and no
++   information at all near 1e21, which BEGE-EGARCH's log-shape recursion
++   reaches. When ``max(p, n) >= 1e5`` the density is computed instead as the
++   convolution integral of the two gamma densities, with the large gamma in
++   centred coordinates (Stirling remainder and ``log1p(w) - w``) so that no
++   term is larger than the result (``_log_density_large_shape_scalar``). It
++   agrees with a 60-digit ``mpmath`` convolution to about 1e-8 or better from
++   shape 1e3 to 1e22. ``closed_form_log_density_with_partials`` is not used
++   by the project and keeps the closed form.
+ """
+ 
+ from __future__ import annotations
+@@ -42,6 +94,26 @@
+     HAS_NUMBA_DENSITY = False
+ 
+ 
++def _recurrence_tolerance(*log_values):
++    """Fixed recurrence tolerance, raised to the rounding floor of ``log U``."""
++    finite = [abs(float(v)) for v in log_values if np.isfinite(v)]
++    scale = max(finite) if finite else 0.0
++    return max(_HYPERU_RECURRENCE_TOL, _HYPERU_RECURRENCE_ROUNDING_FACTOR * _FLOAT_EPS * scale)
++
++
++def _recurrence_tolerance_batch(*log_arrays):
++    """Vectorized ``_recurrence_tolerance``; NaN where any input is not finite."""
++    stacked = np.abs(np.vstack([np.asarray(v, dtype=np.float64).ravel() for v in log_arrays]))
++    with np.errstate(invalid="ignore"):
++        scale = np.max(stacked, axis=0)
++    return np.maximum(_HYPERU_RECURRENCE_TOL, _HYPERU_RECURRENCE_ROUNDING_FACTOR * _FLOAT_EPS * scale)
++
++
++def terminal_fallback_counts():
++    """Counts of terminal integrals rescued by the project's fallbacks in this process."""
++    return dict(_TERMINAL_FALLBACK_COUNTS)
++
++
+ def _density_njit(function):
+     """Compile a numerical helper when the optional performance extra exists."""
+     return njit(cache=True)(function) if HAS_NUMBA_DENSITY else function
+@@ -54,6 +126,14 @@
+ _HYPERU_ASYMPTOTIC_MAX_RETAINED_ORDER = 4
+ _HYPERU_ASYMPTOTIC_COEFFICIENT_RTOL = 2e-7
+ _HYPERU_RECURRENCE_TOL = 5e-13
++# Project fix: rounding floor of the contiguous-recurrence residual (see module notes).
++_HYPERU_RECURRENCE_ROUNDING_FACTOR = 8.0
++_FLOAT_EPS = float(np.finfo(np.float64).eps)
++# Project fix: acceptance of the windowed terminal integral (relative error = error in log U).
++_TERMINAL_WINDOWED_RTOL = 1e-10
++_TERMINAL_NARROW_PEAK_WIDTH = 0.02
++_TERMINAL_MPMATH_DPS = 30
++_TERMINAL_FALLBACK_COUNTS = Counter()
+ _HYPERU_TEMME_RTOL = 2e-12
+ _HYPERU_TEMME_MAX_INDEX = 8192
+ _HYPERU_TEMME_PRODUCTION_WORK_LIMIT = _HYPERU_TEMME_MAX_INDEX
+@@ -1505,6 +1585,285 @@
+ 
+ 
+ def _log_hyperu_integral_scalar(a, b, z, *, epsrel=2e-12, limit=250):
++    """Terminal positive integral, with the project's safeguards (2026-12-20).
++
++    The package's certified integral is used when the saddle peak of the
++    integrand in ``s = log t`` is at least ``_TERMINAL_NARROW_PEAK_WIDTH`` wide
++    and its value satisfies the unimodality lower bound
++    (``_integral_meets_peak_bound``). Otherwise, or if it fails, the windowed
++    integral is used, and the ``mpmath`` integral as the last resort. The
++    package integral splits the line only at the saddle, so a much narrower
++    peak can fall between its first quadrature nodes and be missed: it then
++    returns a far too small, finite value with a small error estimate.
++
++    Floating-point overflow is silenced here (``np.errstate``): at very small
++    or very large shapes the saddle width or ``z*exp(s)`` exceeds the double
++    range, ``exp`` returns ``inf`` and the log integrand ``-inf``, which is the
++    correct limit; every result is still checked for finiteness. Without this,
++    numpy wrote one warning per evaluation to the job logs.
++    """
++    with np.errstate(over="ignore"):
++        return _log_hyperu_integral_scalar_checked(a, b, z, epsrel=epsrel, limit=limit)
++
++
++def _log_hyperu_integral_scalar_checked(a, b, z, *, epsrel, limit):
++    """Body of ``_log_hyperu_integral_scalar``."""
++    a = float(a)
++    b = float(b)
++    z = float(z)
++    if not (np.isfinite(a) and np.isfinite(b) and np.isfinite(z)) or a <= 0.0 or z <= 0.0:
++        return _log_hyperu_integral_certified(a, b, z, epsrel=epsrel, limit=limit)
++    t0, width = _integral_saddle(a, b, z)
++    if width >= _TERMINAL_NARROW_PEAK_WIDTH:
++        value = _log_hyperu_integral_certified(a, b, z, epsrel=epsrel, limit=limit)
++        if np.isfinite(value) and _integral_meets_peak_bound(a, b, z, t0, width, value):
++            return value
++        _TERMINAL_FALLBACK_COUNTS["certified_rejected"] += 1
++    else:
++        _TERMINAL_FALLBACK_COUNTS["narrow_peak"] += 1
++    value = _log_hyperu_integral_windowed(a, b, z)
++    if np.isfinite(value):
++        _TERMINAL_FALLBACK_COUNTS["windowed"] += 1
++        return value
++    value = _log_hyperu_integral_mpmath(a, b, z)
++    _TERMINAL_FALLBACK_COUNTS["mpmath" if np.isfinite(value) else "failed"] += 1
++    return value
++
++
++def _integral_meets_peak_bound(a, b, z, t0, width, log_value):
++    """Check ``log U`` against an exact lower bound on the positive integral.
++
++    The log integrand ``h`` increases up to the saddle ``s0`` and decreases
++    after it (its derivative has the sign of a quadratic in ``t`` with one
++    positive root), so the normalized integral is at least
++    ``width * (exp(h(s0-width)-h0) + exp(h(s0+width)-h0))`` for any width.
++    A quadrature that missed the peak falls below this bound.
++    """
++    s0 = np.log(t0)
++    c = b - a - 1.0
++
++    def h(s):
++        return -z * np.exp(s) + a * s + c * np.logaddexp(0.0, s)
++
++    h0 = h(s0)
++    lower = width * (np.exp(h(s0 - width) - h0) + np.exp(h(s0 + width) - h0))
++    if not (np.isfinite(h0) and np.isfinite(lower) and lower > 0.0):
++        return True
++    return log_value + gammaln(a) - h0 >= np.log(lower) - 1e-6
++
++
++def _integral_saddle(a, b, z):
++    """Saddle point ``t0`` of the positive integrand and its log-scale width."""
++    d = b - 1.0 - z
++    root = np.hypot(d, 2.0 * np.sqrt(a * z))
++    t0 = (d + root) / (2.0 * z) if d >= 0.0 else 2.0 * a / (root - d)
++    curvature = -z * t0 + (b - a - 1.0) * t0 / (1.0 + t0) ** 2
++    width = 1.0 / np.sqrt(-curvature) if np.isfinite(curvature) and curvature < 0.0 else 1.0
++    return t0, width
++
++
++def _integral_window_edges(s0, width):
++    """Breakpoints ``s0 + width*k`` used by both terminal fallbacks."""
++    return [s0 + width * k for k in
++            (-64.0, -32.0, -16.0, -8.0, -4.0, -2.0, -1.0, 0.0,
++             1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0)]
++
++
++def _log_hyperu_integral_windowed(a, b, z, *, epsrel=1e-12, limit=500):
++    """Positive integral on finite windows around the saddle (project fallback).
++
++    The real line is split at multiples of the saddle width so that each
++    adaptive rule sees a resolved piece of the peak. The left tail
++    ``(-inf, s_lo]`` decays only like ``exp(a*s)``; it is mapped to
++    ``y = exp(a*(s - s_lo))`` in ``(0, 1]``, where the integrand is bounded for
++    every ``a > 0``. The right tail beyond ``s_hi`` decays like
++    ``exp(-z*exp(s))``. The result is accepted when the summed error estimate is
++    below ``_TERMINAL_WINDOWED_RTOL`` of the integral, i.e. when ``log U`` is
++    accurate to about that absolute amount.
++    """
++    t0, width = _integral_saddle(a, b, z)
++    s0 = np.log(t0)
++    c = b - a - 1.0
++
++    def log_integrand(s):
++        if s > 700.0:
++            return -np.inf
++        return -z * np.exp(s) + a * s + c * np.logaddexp(0.0, s)
++
++    h0 = log_integrand(s0)
++    if not np.isfinite(h0):
++        return np.nan
++    edges = _integral_window_edges(s0, width)
++    s_lo = edges[0]
++    (body, body_args), (left_tail, tail_args) = _quad_integrands(
++        log_integrand, z, a, c, h0, s_lo
++    )
++
++    # Absolute tolerance on the scale of the peak mass (about width).
++    epsabs = 1e-15 * width
++    pieces = [(body, body_args, lo, hi) for lo, hi in zip(edges[:-1], edges[1:])]
++    pieces.append((body, body_args, edges[-1], np.inf))
++    pieces.append((left_tail, tail_args, 0.0, 1.0))
++    integral = 0.0
++    error = 0.0
++    try:
++        with warnings.catch_warnings():
++            warnings.simplefilter("ignore", IntegrationWarning)
++            for func, args, lo, hi in pieces:
++                value, err = quad(func, lo, hi, args=args, epsabs=epsabs, epsrel=epsrel, limit=limit)
++                integral += value
++                error += err
++    except (ValueError, OverflowError, ZeroDivisionError):
++        return np.nan
++    if not np.isfinite(integral) or integral <= 0.0 or not np.isfinite(error):
++        return np.nan
++    # Rounding of h(s) - h0, whose terms reach ``scale``, limits the attainable
++    # relative accuracy to a small multiple of eps*scale.
++    scale = max(1.0, abs(z * t0), abs(a * s0), abs(c * np.logaddexp(0.0, s0)))
++    if error > max(_TERMINAL_WINDOWED_RTOL, 64.0 * _FLOAT_EPS * scale) * integral:
++        return np.nan
++    return h0 + np.log(integral) - gammaln(a)
++
++
++def _log_hyperu_integral_mpmath(a, b, z, *, dps=_TERMINAL_MPMATH_DPS, maxdegree=8):
++    """Positive integral in extended precision (last-resort project fallback).
++
++    Same windows and left-tail map as ``_log_hyperu_integral_windowed``. The
++    right tail is integrated only up to the first point where the integrand
++    is below ``exp(-(digits*log(10) + 40))`` of its peak: mpmath quadrature on an
++    infinite interval would sample ``s`` so large that ``exp(-z*exp(s))`` cannot
++    be evaluated in reasonable time.
++    """
++    import mpmath as mp
++
++    scale = max(1.0, abs(a) + abs(b) + abs(z))
++    with mp.workdps(dps + int(math.ceil(math.log10(scale)))):
++        A, B, Z = mp.mpf(a), mp.mpf(b), mp.mpf(z)
++        D = B - 1 - Z
++        root = mp.sqrt(D * D + 4 * A * Z)
++        t0 = (D + root) / (2 * Z) if D >= 0 else 2 * A / (root - D)
++        s0 = mp.log(t0)
++        C = B - A - 1
++
++        def h(s):
++            t = mp.exp(s)
++            return -Z * t + A * s + C * mp.log1p(t)
++
++        h0 = h(s0)
++        curvature = -Z * t0 + C * t0 / (1 + t0) ** 2
++        width = 1 / mp.sqrt(-curvature) if curvature < 0 else mp.mpf(1)
++        edges = _integral_window_edges(s0, width)
++        s_lo = edges[0]
++        cutoff = -(mp.mp.dps * mp.log(10) + 40)
++        step = max(width, mp.mpf(1))
++        s_top = edges[-1]
++        for _ in range(200):
++            if h(s_top) - h0 < cutoff:
++                break
++            s_top += step
++            step *= 2
++        else:
++            return np.nan
++
++        def f(s):
++            return mp.exp(h(s) - h0)
++
++        def left_tail(y):
++            if y == 0:
++                return mp.exp(A * s_lo - h0) / A
++            return mp.exp(h(s_lo + mp.log(y) / A) - h0) / (A * y)
++
++        total = mp.quad(f, edges + [s_top], maxdegree=maxdegree)
++        total += mp.quad(left_tail, [0, 1], maxdegree=maxdegree)
++        if not (mp.isfinite(total) and total > 0):
++            return np.nan
++        return float(h0 + mp.log(total) - mp.loggamma(A))
++
++
++# Project change (2026-12-20): the terminal integrals evaluate their integrand
++# in compiled code. ``quad`` receives a ``scipy.LowLevelCallable`` with the
++# signature ``double f(int n, double *xx)``, where ``xx[0]`` is the
++# integration variable and ``xx[1:]`` are the ``args`` of ``quad``. The
++# expressions are those of the Python integrands they replace, in the same
++# order (``logaddexp`` follows numpy's ``npy_logaddexp``), so QUADPACK runs the
++# same rule and only last-digit rounding of ``exp``/``log1p`` can differ. The
++# Python integrands cost about 4 microseconds per evaluation, about 500 per
++# integral, which made the terminal route dominate the likelihood time when an
++# optimizer explored very small shapes.
++if HAS_NUMBA_DENSITY:
++    from numba import cfunc as _numba_cfunc
++    from numba import types as _numba_types
++    from scipy import LowLevelCallable as _LowLevelCallable
++
++    _QUAD_SIGNATURE = _numba_types.double(
++        _numba_types.intc, _numba_types.CPointer(_numba_types.double)
++    )
++    _LOG_2 = math.log(2.0)
++
++    @njit(cache=True)
++    def _numba_logaddexp0(s):
++        """``np.logaddexp(0.0, s)``, branch for branch."""
++        if s == 0.0:
++            return _LOG_2
++        tmp = 0.0 - s
++        if tmp > 0.0:
++            return 0.0 + math.log1p(math.exp(-tmp))
++        if tmp <= 0.0:
++            return s + math.log1p(math.exp(tmp))
++        return tmp
++
++    @njit(cache=True)
++    def _numba_log_integrand(s, z, a, c):
++        """``h(s) = -z exp(s) + a s + c log(1+exp(s))``, ``-inf`` past ``s=700``."""
++        if s > 700.0:
++            return -math.inf
++        t = math.exp(s)
++        return -z * t + a * s + c * _numba_logaddexp0(s)
++
++    @_numba_cfunc(_QUAD_SIGNATURE, cache=True)
++    def _numba_quad_body(n, xx):
++        """``exp(h(s) - h0)``; ``xx = (s, z, a, c, h0)``."""
++        return math.exp(_numba_log_integrand(xx[0], xx[1], xx[2], xx[3]) - xx[4])
++
++    @_numba_cfunc(_QUAD_SIGNATURE, cache=True)
++    def _numba_quad_tail(n, xx):
++        """Left tail in ``y = exp(a*(s - anchor))``; ``xx = (y, z, a, c, h0, anchor)``."""
++        y = xx[0]
++        a = xx[2]
++        h0 = xx[4]
++        anchor = xx[5]
++        if y <= 0.0:
++            return math.exp(a * anchor - h0) / a
++        s = anchor + math.log(y) / a
++        return math.exp(
++            _numba_log_integrand(s, xx[1], a, xx[3]) - h0 - math.log(a) - math.log(y)
++        )
++
++    _QUAD_BODY = _LowLevelCallable(_numba_quad_body.ctypes)
++    _QUAD_TAIL = _LowLevelCallable(_numba_quad_tail.ctypes)
++
++
++def _quad_integrands(log_integrand, z, a, c, h0, anchor):
++    """Body and left-tail integrands with their ``quad`` args.
++
++    Compiled when numba is available; otherwise the Python closures, which
++    compute the same expressions.
++    """
++    if HAS_NUMBA_DENSITY:
++        return (_QUAD_BODY, (z, a, c, h0)), (_QUAD_TAIL, (z, a, c, h0, anchor))
++
++    def body(s):
++        return np.exp(log_integrand(s) - h0)
++
++    def tail(y):
++        if y <= 0.0:
++            return np.exp(a * anchor - h0) / a
++        return np.exp(log_integrand(anchor + np.log(y) / a) - h0 - np.log(a) - np.log(y))
++
++    return (body, ()), (tail, ())
++
++
++def _log_hyperu_integral_certified(a, b, z, *, epsrel=2e-12, limit=250):
+     """Return ``log(U(a,b,z))`` from a scaled positive integral.
+ 
+     For ``a > 0`` and ``z > 0``,
+@@ -1549,6 +1908,7 @@
+         return -z * t + a * s + (b - a - 1.0) * np.logaddexp(0.0, s)
+ 
+     h0 = log_integrand(s0)
++    c = b - a - 1.0
+     try:
+         if a < 0.05:
+             # As a -> 0 the left tail decays only as exp(a*s).  Map that
+@@ -1560,48 +1920,44 @@
+             # fixed-precision quadrature can miss.  End the tail map at zero
+             # and integrate the remaining finite interval separately.
+             lower_anchor = min(s0, 0.0) - 24.0
+-
+-            def lower_integrand(y):
+-                if y <= 0.0:
+-                    return np.exp(a * lower_anchor - h0) / a
+-                s = lower_anchor + np.log(y) / a
+-                return np.exp(
+-                    log_integrand(s) - h0 - np.log(a) - np.log(y)
+-                )
++            (body, body_args), (tail, tail_args) = _quad_integrands(
++                log_integrand, z, a, c, h0, lower_anchor
++            )
+ 
+             with warnings.catch_warnings():
+                 warnings.simplefilter("ignore", IntegrationWarning)
+                 lower, lower_error = quad(
+-                    lower_integrand, 0.0, 1.0,
++                    tail, 0.0, 1.0, args=tail_args,
+                     epsabs=epsrel, epsrel=epsrel, limit=limit,
+                 )
+                 middle, middle_error = (0.0, 0.0)
+                 if lower_anchor < s0:
+                     middle, middle_error = quad(
+-                        lambda s: np.exp(log_integrand(s) - h0),
+-                        lower_anchor, s0,
++                        body, lower_anchor, s0, args=body_args,
+                         epsabs=epsrel, epsrel=epsrel, limit=limit,
+                     )
+                 upper, upper_error = quad(
+-                    lambda s: np.exp(log_integrand(s) - h0),
+-                    s0, np.inf,
++                    body, s0, np.inf, args=body_args,
+                     epsabs=epsrel, epsrel=epsrel, limit=limit,
+                 )
+             integral = lower + middle + upper
+             error = lower_error + middle_error + upper_error
+         else:
++            (body, body_args), _ = _quad_integrands(log_integrand, z, a, c, h0, 0.0)
+             with warnings.catch_warnings():
+                 warnings.simplefilter("error", IntegrationWarning)
+                 lower, lower_error = quad(
+-                    lambda s: np.exp(log_integrand(s) - h0),
++                    body,
+                     -np.inf, s0,
++                    args=body_args,
+                     epsabs=epsrel,
+                     epsrel=epsrel,
+                     limit=limit,
+                 )
+                 upper, upper_error = quad(
+-                    lambda s: np.exp(log_integrand(s) - h0),
++                    body,
+                     s0, np.inf,
++                    args=body_args,
+                     epsabs=epsrel,
+                     epsrel=epsrel,
+                     limit=limit,
+@@ -2021,7 +2377,7 @@
+             if (
+                 np.isfinite(large_log)
+                 and last_correction <= _HYPERU_ASYMPTOTIC_CORRECTION_TOL
+-                and residual <= _HYPERU_RECURRENCE_TOL
++                and residual <= _recurrence_tolerance(large_log, large_next, large_prev)
+             ):
+                 _record_route(route_tracker, "hyperu.asymptotic")
+                 return large_log
+@@ -2150,7 +2506,7 @@
+         accepted = (
+             np.isfinite(large_log)
+             & (last_correction <= _HYPERU_ASYMPTOTIC_CORRECTION_TOL)
+-            & (residual <= _HYPERU_RECURRENCE_TOL)
++            & (residual <= _recurrence_tolerance_batch(large_log, large_next, large_prev))
+         )
+         accepted_indices = asymptotic_indices[accepted]
+         out[accepted_indices] = large_log[accepted]
+@@ -2315,6 +2671,10 @@
+             _HYPERU_ASYMPTOTIC_CORRECTION_TOL
+         ),
+         "uniform_asymptotic_recurrence_tolerance": _HYPERU_RECURRENCE_TOL,
++        "uniform_asymptotic_recurrence_rounding_factor": _HYPERU_RECURRENCE_ROUNDING_FACTOR,
++        "terminal_integral_fallbacks": ("windowed_quad", "mpmath"),
++        "terminal_windowed_rtol": _TERMINAL_WINDOWED_RTOL,
++        "terminal_narrow_peak_width": _TERMINAL_NARROW_PEAK_WIDTH,
+         "shape_derivative_engine": "differentiated_temme_wronskian",
+         "shape_derivative_compiled": bool(
+             HAS_NUMBA_DENSITY
+@@ -2379,6 +2739,349 @@
+     return log_u, dlogu_dz
+ 
+ 
++# ---------------------------------------------------------------------------
++# Large shapes (project addition, 2026-12-21)
++# ---------------------------------------------------------------------------
++# The closed form adds terms of size about (p+n) log(p+n) -- ``-d/sigma_p``,
++# ``(p+n-1) log d``, ``gammaln(p)`` and ``log U`` -- whose sum is of order one,
++# and ``d = x + p sigma_p - n sigma_n`` loses ``x`` once ``p sigma_p`` is large.
++# Its rounding error is therefore about ``eps (p+n) log(p+n)``: 1e-4 per
++# observation near shape 1e10, and no information at all near 1e21, where
++# BEGE-EGARCH's log-shape recursion can go (the first exact BEGE-EGARCH search
++# reported log likelihoods near +4e9 there). When ``max(p, n)`` is at least
++# ``_LARGE_SHAPE_THRESHOLD`` the density is instead the convolution
++#
++#   f(x) = (1/sigma_n) int g_p(p + t) g_n(n + (sigma_p t - x)/sigma_n) dt,
++#
++# integrated numerically. The large gamma factor is evaluated in centred
++# coordinates (Stirling remainder and ``log1p(w) - w``), so every term is of
++# the size of the result. A small partner shape (below
++# ``_LARGE_SHAPE_BOTH_MIN``) keeps its own coordinate, measured from the end of
++# its support, where the singular factor ``s^(n-1)`` of ``n < 1`` is removed by
++# ``v = s^n``. Both values are exact up to quadrature error (relative tolerance
++# ``_LARGE_SHAPE_EPSREL``).
++_LARGE_SHAPE_THRESHOLD = 1e5
++_LARGE_SHAPE_BOTH_MIN = 1e3
++_LARGE_SHAPE_EPSREL = 1e-12
++_LARGE_SHAPE_LIMIT = 200
++_LARGE_SHAPE_HEAD_DECADES = 18     # head pieces; the other factors change by < 1e-16 below
++_LOG_2PI = math.log(2.0 * math.pi)
++_LARGE_SHAPE_COUNTS = Counter()
++
++
++def large_shape_counts():
++    """Counts of the large-shape convolution route used in this process."""
++    return dict(_LARGE_SHAPE_COUNTS)
++
++
++@_density_njit
++def _log1pmx(w):
++    """``log(1+w) - w`` without cancellation, for ``w > -1``."""
++    if w <= -1.0:
++        return -math.inf
++    if abs(w) < 0.5:
++        # log(1+w) = 2 atanh(s), s = w/(2+w), and 2s - w = -w^2/(2+w).
++        s = w / (2.0 + w)
++        s2 = s * s
++        term = s2 * s
++        total = 0.0
++        j = 3.0
++        for _ in range(80):
++            add = term / j
++            total += add
++            if abs(add) <= 1e-17 * abs(total):
++                break
++            term *= s2
++            j += 2.0
++        return -w * w / (2.0 + w) + 2.0 * total
++    return math.log1p(w) - w
++
++
++@_density_njit
++def _stirling_remainder(k):
++    """``gammaln(k) - ((k-1/2) log k - k + log(2 pi)/2)``; series to ``k**-11`` (k >= 10)."""
++    r = 1.0 / k
++    r2 = r * r
++    return r * (1.0 / 12.0 - r2 * (1.0 / 360.0 - r2 * (1.0 / 1260.0 - r2 * (
++        1.0 / 1680.0 - r2 * (1.0 / 1188.0 - r2 * (691.0 / 360360.0))))))
++
++
++@_density_njit
++def _log_gamma_pdf_centred(k, t):
++    """Log density of Gamma(k, 1) at ``k + t``, free of cancellation (``k >= 10``)."""
++    if t <= -k:
++        return -math.inf
++    w = t / k
++    return (-0.5 * (_LOG_2PI + math.log(k)) - _stirling_remainder(k)
++            + k * _log1pmx(w) - math.log1p(w))
++
++
++@_density_njit
++def _large_single_log_integrand(s, p, n, r, tstar, lgn):
++    """Integrand in ``s = t - tstar >= 0``, where the small gamma argument is ``r s``."""
++    if s <= 0.0:
++        return -math.inf
++    return (_log_gamma_pdf_centred(p, tstar + s)
++            + (n - 1.0) * math.log(r * s) - r * s - lgn)
++
++
++@_density_njit
++def _large_single_log_head(v, p, n, r, tstar, lgn):
++    """The same integrand in ``v = s**n`` (times ``ds/dv``), bounded at ``v = 0``."""
++    s = v ** (1.0 / n) if v > 0.0 else 0.0
++    return (_log_gamma_pdf_centred(p, tstar + s)
++            + (n - 1.0) * math.log(r) - r * s - lgn - math.log(n))
++
++
++@_density_njit
++def _large_both_log_integrand(t, p, n, a, b):
++    """Both factors centred: ``L_p(t) + L_n(a t - b)``."""
++    return _log_gamma_pdf_centred(p, t) + _log_gamma_pdf_centred(n, a * t - b)
++
++
++if HAS_NUMBA_DENSITY:
++    @_numba_cfunc(_QUAD_SIGNATURE, cache=True)
++    def _numba_large_single_body(n_args, xx):
++        """``xx = (s, p, n, r, tstar, lgn, anchor)``."""
++        return math.exp(
++            _large_single_log_integrand(xx[0], xx[1], xx[2], xx[3], xx[4], xx[5]) - xx[6]
++        )
++
++    @_numba_cfunc(_QUAD_SIGNATURE, cache=True)
++    def _numba_large_single_head(n_args, xx):
++        """``xx = (v, p, n, r, tstar, lgn, anchor)``."""
++        return math.exp(
++            _large_single_log_head(xx[0], xx[1], xx[2], xx[3], xx[4], xx[5]) - xx[6]
++        )
++
++    @_numba_cfunc(_QUAD_SIGNATURE, cache=True)
++    def _numba_large_both_body(n_args, xx):
++        """``xx = (t, p, n, a, b, anchor)``."""
++        return math.exp(
++            _large_both_log_integrand(xx[0], xx[1], xx[2], xx[3], xx[4]) - xx[5]
++        )
++
++    _LARGE_SINGLE_BODY = _LowLevelCallable(_numba_large_single_body.ctypes)
++    _LARGE_SINGLE_HEAD = _LowLevelCallable(_numba_large_single_head.ctypes)
++    _LARGE_BOTH_BODY = _LowLevelCallable(_numba_large_both_body.ctypes)
++else:  # pragma: no cover - same expressions in Python
++    def _LARGE_SINGLE_BODY(s, p, n, r, tstar, lgn, anchor):
++        return math.exp(_large_single_log_integrand(s, p, n, r, tstar, lgn) - anchor)
++
++    def _LARGE_SINGLE_HEAD(v, p, n, r, tstar, lgn, anchor):
++        return math.exp(_large_single_log_head(v, p, n, r, tstar, lgn) - anchor)
++
++    def _LARGE_BOTH_BODY(t, p, n, a, b, anchor):
++        return math.exp(_large_both_log_integrand(t, p, n, a, b) - anchor)
++
++
++def _quad_pieces(func, args, nodes):
++    """Sum of ``quad`` over consecutive nodes (the last may be ``inf``)."""
++    total = 0.0
++    error = 0.0
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore", IntegrationWarning)
++        for lo, hi in zip(nodes[:-1], nodes[1:]):
++            if not hi > lo:
++                continue
++            value, err = quad(func, lo, hi, args=args, epsabs=0.0,
++                              epsrel=_LARGE_SHAPE_EPSREL, limit=_LARGE_SHAPE_LIMIT)
++            total += value
++            error += err
++    return total, error
++
++
++@_density_njit
++def _large_single_derivatives(s, p, n, r, tstar):
++    """First and second derivative of ``_large_single_log_integrand`` in ``s``."""
++    t = tstar + s
++    d1 = -(1.0 + t) / (p + t) + (n - 1.0) / s - r
++    d2 = -(p - 1.0) / ((p + t) * (p + t)) - (n - 1.0) / (s * s)
++    return d1, d2
++
++
++@_density_njit
++def _large_single_scan(grid, p, n, r, tstar, lgn):
++    """Index and value of the largest log integrand on ``grid``."""
++    best = -math.inf
++    index = -1
++    for i in range(grid.shape[0]):
++        value = _large_single_log_integrand(grid[i], p, n, r, tstar, lgn)
++        if value > best:
++            best = value
++            index = i
++    return index, best
++
++
++def _large_shape_single(x, p, n, sigma_p, sigma_n):
++    """``p >= _LARGE_SHAPE_THRESHOLD`` and ``n < _LARGE_SHAPE_BOTH_MIN``.
++
++    The variable ``s`` is the large gamma's centred coordinate measured from
++    the point where the small gamma's argument ``r s`` is zero, so both
++    arguments are formed without cancellation. For ``n < 1`` the factor
++    ``s**(n-1)`` is integrated on a head ``[0, s_h]`` in ``v = s**n``, with
++    ``s_h`` a tenth of the smallest scale on which the other factors change,
++    so the head integrand is smooth; the head is split at every decade of
++    ``s`` down to ``s_h * 1e-18``, because for tiny ``n`` the map ``s = v**(1/n)``
++    puts each decade of ``s`` into a sliver of width about ``2.3 n`` in ``v``. On ``[s_h, inf)`` (or from the end of the
++    support) the mode is located by a scan over the structural scales and
++    Newton steps, and the quadrature nodes are placed around it, at the
++    scales of both factors, and at every decade above ``s_h``.
++    """
++    r = sigma_p / sigma_n
++    tstar = (x - n * sigma_n) / sigma_p      # t where the small gamma argument is 0
++    lgn = float(gammaln(n))
++    s_lo = max(0.0, -p - tstar)              # G_p > 0
++    root_p = math.sqrt(p)
++    centre = -tstar                          # s where t = 0
++    spread = math.sqrt(n) + 1.0
++    structural = [centre + k * root_p for k in (-40, -20, -10, -5, -2, -1, 0, 1, 2, 5, 10, 20, 40)]
++    for q in (n, n + 1.0, n + 3.0 * spread, n + 10.0 * spread, n + 30.0 * spread,
++              n + 80.0 * spread, n - 3.0 * math.sqrt(n), n - math.sqrt(n)):
++        structural.append(q / r)
++    args_core = (p, n, r, tstar, lgn)
++    singular_head = s_lo == 0.0 and n < 1.0
++    if singular_head:
++        slope = abs((1.0 + tstar) / (p + tstar)) if p + tstar > 0.0 else math.inf
++        start = 0.1 * min(root_p, 1.0 / r, (1.0 / slope) if slope > 0.0 else math.inf)
++    else:
++        start = s_lo
++    structural = [v for v in structural if v > start and math.isfinite(v)]
++    upper = max([2.0 * start + 1.0 / r] + structural)
++    if start > 0.0:
++        grid = start + np.geomspace((upper - start) * 1e-12, upper - start, 400)
++        if singular_head:
++            grid = np.geomspace(start, upper, 400)
++    else:
++        floor = min([upper] + structural) * 1e-9
++        grid = np.geomspace(floor, upper, 400)
++    grid = np.unique(np.concatenate([grid, np.asarray(structural, dtype=np.float64)]))
++    grid = grid[grid >= start] if singular_head else grid[grid > start]
++    index, best = _large_single_scan(grid, *args_core)
++    if index < 0 or not math.isfinite(best):
++        return -math.inf if best == -math.inf else math.nan
++    mode = float(grid[index])
++    left = float(grid[index - 1]) if index > 0 else start
++    right = float(grid[index + 1]) if index + 1 < grid.size else 2.0 * mode
++    for _ in range(100):
++        d1, d2 = _large_single_derivatives(mode, p, n, r, tstar)
++        if not (d2 < 0.0 and math.isfinite(d1)):
++            break
++        new = mode - d1 / d2
++        if not (left < new < right):
++            new = 0.5 * (mode + (right if d1 > 0.0 else left))
++        done = abs(new - mode) <= 1e-13 * (1.0 + abs(mode))
++        mode = new
++        if done:
++            break
++    mode_value = _large_single_log_integrand(mode, *args_core)
++    nodes = set(structural)
++    if math.isfinite(mode_value) and mode > start:
++        nodes.add(mode)
++        d1, d2 = _large_single_derivatives(mode, p, n, r, tstar)
++        if d2 < 0.0 and math.isfinite(d2):
++            width = 1.0 / math.sqrt(-d2)
++            for k in (-60.0, -20.0, -8.0, -3.0, -1.0, 1.0, 3.0, 8.0, 20.0, 60.0):
++                v = mode + k * width
++                if v > start:
++                    nodes.add(v)
++    if singular_head:
++        first = min(nodes) if nodes else upper
++        v = start * 10.0
++        while v < first:
++            nodes.add(v)
++            v *= 10.0
++    nodes = sorted(nodes) or [upper]
++    anchor = max(best, mode_value if math.isfinite(mode_value) else -math.inf)
++    if singular_head:
++        anchor = max(anchor, _large_single_log_head(0.0, *args_core),
++                     _large_single_log_head(start ** n, *args_core))
++    total = 0.0
++    error = 0.0
++    if singular_head:
++        # One piece per decade of s: for tiny n, s = v**(1/n) is negligible except in the
++        # top fraction ~n of each v-interval, so an unsplit head would sample only s ~ 0.
++        head_nodes = sorted({0.0} | {(start * 10.0 ** (-k)) ** n for k in range(_LARGE_SHAPE_HEAD_DECADES + 1)})
++        value, err = _quad_pieces(_LARGE_SINGLE_HEAD, args_core + (anchor,), head_nodes)
++        total += value
++        error += err
++    body_nodes = [start] + nodes + [math.inf]
++    value, err = _quad_pieces(_LARGE_SINGLE_BODY, args_core + (anchor,), body_nodes)
++    total += value
++    error += err
++    _LARGE_SHAPE_COUNTS["single"] += 1
++    if not (math.isfinite(total) and total > 0.0) or error > 1e-8 * total:
++        _LARGE_SHAPE_COUNTS["single_failed"] += 1
++        return math.nan
++    return anchor + math.log(total) - math.log(sigma_n)
++
++
++def _large_shape_both(x, p, n, sigma_p, sigma_n):
++    """Both shapes at least ``_LARGE_SHAPE_BOTH_MIN``: log-concave, one mode.
++
++    The caller orders the roles so that the integration variable ``t`` is the
++    centred coordinate of the narrower factor (``sigma_p sqrt(p) <= sigma_n
++    sqrt(n)``); the broad factor's argument ``a t - b`` then needs no more
++    resolution than double precision gives.
++    """
++    a = sigma_p / sigma_n
++    b = x / sigma_n
++    lo = max(-p, (b - n) / a)                # G_p > 0 and G_n > 0
++    t = (a * b / n) / (1.0 / p + a * a / n)  # Gaussian approximation of the mode
++    if not t > lo:
++        t = lo + min(1.0, 0.5 * math.sqrt(p))
++    for _ in range(200):
++        u = a * t - b
++        g1 = -(1.0 + t) / (p + t) - a * (1.0 + u) / (n + u)
++        curvature = -(p - 1.0) / (p + t) ** 2 - a * a * (n - 1.0) / (n + u) ** 2
++        new = t - g1 / curvature
++        if not new > lo:
++            new = 0.5 * (t + lo)
++        converged = abs(new - t) <= 1e-13 * (1.0 + abs(t))
++        t = new
++        if converged:
++            break
++    u = a * t - b
++    curvature = -(p - 1.0) / (p + t) ** 2 - a * a * (n - 1.0) / (n + u) ** 2
++    width = 1.0 / math.sqrt(-curvature)
++    anchor = _large_both_log_integrand(t, p, n, a, b)
++    if not math.isfinite(anchor):
++        return -math.inf if anchor == -math.inf else math.nan
++    reach = 60.0
++    while (_large_both_log_integrand(t + reach * width, p, n, a, b) - anchor > -745.0
++           and reach < 1e6):
++        reach *= 2.0
++    left = 60.0
++    while (t - left * width > lo
++           and _large_both_log_integrand(t - left * width, p, n, a, b) - anchor > -745.0
++           and left < 1e6):
++        left *= 2.0
++    nodes = sorted({max(lo, t + k * width) for k in (-left, -20.0, -8.0, -3.0, -1.0, 0.0,
++                                                    1.0, 3.0, 8.0, 20.0, reach)})
++    total, error = _quad_pieces(_LARGE_BOTH_BODY, (p, n, a, b, anchor), nodes)
++    _LARGE_SHAPE_COUNTS["both"] += 1
++    if not (math.isfinite(total) and total > 0.0) or error > 1e-8 * total:
++        _LARGE_SHAPE_COUNTS["both_failed"] += 1
++        return math.nan
++    return anchor + math.log(total) - math.log(sigma_n)
++
++
++def _log_density_large_shape_scalar(x, p, n, sigma_p, sigma_n):
++    """BEGE log density by the convolution route (``max(p, n)`` large).
++
++    ``-X = sigma_n (G_n - n) - sigma_p (G_p - p)``, so the roles of the two
++    components can be swapped by negating ``x``. The single route takes the
++    large shape as ``p``; the double route takes the narrower factor as ``p``.
++    """
++    if min(p, n) < _LARGE_SHAPE_BOTH_MIN:
++        if n > p:
++            x, p, n, sigma_p, sigma_n = -x, n, p, sigma_n, sigma_p
++        return _large_shape_single(x, p, n, sigma_p, sigma_n)
++    if sigma_p * math.sqrt(p) > sigma_n * math.sqrt(n):
++        x, p, n, sigma_p, sigma_n = -x, n, p, sigma_n, sigma_p
++    return _large_shape_both(x, p, n, sigma_p, sigma_n)
++
++
+ def closed_form_log_density(
+     x, p, n, sigma_p, sigma_n, *, hyperu_method="gil", route_tracker=None,
+     terminal_workers=1, terminal_executor="thread",
+@@ -2424,6 +3127,18 @@
+         np.full(x.shape, np.finfo(float).tiny),
+         np.abs(x), np.abs(p * sigma_p), np.abs(n * sigma_n),
+     ])
++    # Project addition: large shapes use the convolution route (see above).
++    large = valid & (np.maximum(p, n) >= _LARGE_SHAPE_THRESHOLD)
++    _record_route(route_tracker, "density.large_shape", np.count_nonzero(large))
++    if np.any(large):
++        idx = np.flatnonzero(large)
++        out[idx] = [
++            _log_density_large_shape_scalar(
++                float(x[i]), float(p[i]), float(n[i]), sigma_p, sigma_n
++            )
++            for i in idx
++        ]
++        valid = valid & ~large
+     at_origin = valid & (np.abs(d) <= 8.0 * np.finfo(float).eps * scale)
+     positive = valid & ~at_origin & (d > 0.0)
+     negative = valid & ~at_origin & (d < 0.0)

@@ -2,7 +2,8 @@
 """Estimate GARCH-family models under multiple mean processes and distributions.
 
 Estimated combinations
-- Mean processes: Constant anchor, ARX(1,0), ARX(1,1), ARX(2,0), ARX(2,1), ARX(2,2)
+- Mean processes: Zero, SPF forecast (key `Constant_anchor`), ARX(1,0), ARX(1,1), ARX(2,0),
+  ARX(2,1), ARX(2,2)
 - Volatility families: GARCH, GJR-GARCH, EGARCH
 - Orders: (1,1), (1,2), (2,1), (2,2)
 - Distributions: normal, studentst, mix_normal
@@ -135,7 +136,7 @@ DISTRIBUTION_ORDER = ["normal", "studentst", "mix_normal"]
 
 MEAN_LABEL = {
     "Zero_mean": "Zero",
-    "Constant_anchor": "Constant",
+    "Constant_anchor": "SPF forecast",
     "ARX_1_0": "ARX(1,0)",
     "ARX_1_1": "ARX(1,1)",
     "ARX_2_0": "ARX(2,0)",
@@ -824,7 +825,7 @@ class StartDrawer:
         return bool(np.isfinite(persistence) and persistence < 1.0 - STABILITY_MARGIN)
 
     def _draw_mean(self, sv: np.ndarray, rng: np.random.Generator) -> None:
-        if self.design is None:  # Constant anchor: no mean parameters
+        if self.design is None:  # SPF forecast mean: no mean parameters
             return
         rho = draw_stationary_ar(len(self.ar_cols), rng)
         target = self.y - (self.lags @ rho if self.lags is not None else 0.0)
@@ -1298,10 +1299,16 @@ def _best_row(df: pd.DataFrame, criterion: str) -> pd.Series | None:
     return df.loc[df[criterion].idxmin()]
 
 
-# The SPF-only (anchored) mean has no estimated mean coefficients. It is strongly
-# rejected by the OLS mean regressions, so every selection is also reported with it
-# excluded from the candidates.
-ANCHORED_MEAN = "Constant_anchor"
+# The SPF forecast mean (key Constant_anchor) takes SPF_t as the conditional mean and has no
+# estimated mean coefficients. The OLS regressions reject it and its residuals remain
+# autocorrelated, so every selection is reported for two candidate sets: all mean processes,
+# and all mean processes except the SPF forecast mean (advisor request of 2026-11-25,
+# restored by the user on 2026-12-22 after a one-day removal).
+SPF_FORECAST_MEAN = "Constant_anchor"
+CANDIDATE_SETS = (
+    ("All mean processes", ()),
+    ("Without SPF forecast", (SPF_FORECAST_MEAN,)),
+)
 
 
 def _family_selection(
@@ -1309,7 +1316,10 @@ def _family_selection(
     criterion: str,
     exclude_means: Sequence[str] = (),
 ) -> dict[tuple[str, str], pd.Series | None]:
-    """Best admissible model per (distribution, volatility family) by `criterion`."""
+    """Best admissible model per (distribution, volatility family) by `criterion`.
+
+    `exclude_means` lists mean_spec names removed from the admissible pool first.
+    """
     pool = _candidate_pool(summary_df, criterion)
     if exclude_means:
         pool = pool[~pool["mean_spec"].isin(exclude_means)]
@@ -1331,8 +1341,8 @@ def build_family_panel_table(
     """Best model per distribution and volatility family by `criterion`.
 
     One row per distribution and family, with the log likelihood and both criteria.
-    `exclude_means` lists mean_spec names removed from the admissible pool before
-    selection; the red highlight marks the minimum of `criterion` among the rows.
+    `exclude_means` lists mean processes removed from the candidates; the red
+    highlight marks the minimum of `criterion` among the rows.
     """
     best_rows = _family_selection(summary_df, criterion, exclude_means)
     values = [float(b[criterion]) for b in best_rows.values() if b is not None]
@@ -1362,6 +1372,37 @@ def build_family_panel_table(
                 f"{_format_value(float(row['loglikelihood']))} | {crit_fmt(row, 'aic')} | "
                 f"{crit_fmt(row, 'bic')} |"
             )
+    return "\n".join(lines)
+
+
+def _overall_selection(summary_df: pd.DataFrame) -> list[tuple[str, str, pd.Series | None]]:
+    """GARCH-family winner by each criterion for each candidate set."""
+    out = []
+    for criterion in ("aic", "bic"):
+        pool = _candidate_pool(summary_df, criterion)
+        for label, excluded in CANDIDATE_SETS:
+            sub = pool[~pool["mean_spec"].isin(excluded)] if excluded else pool
+            out.append((criterion, label, _best_row(sub, criterion)))
+    return out
+
+
+def build_overall_selection_table(summary_df: pd.DataFrame, title: str) -> str:
+    """One row per criterion and candidate set: the best model over all distributions and families."""
+    lines = [
+        title,
+        "",
+        "| Criterion | Candidate means | Distribution | Model | Mean | LogLik | AIC | BIC |",
+        "|---|---|---|---|---|---:|---:|---:|",
+    ]
+    for criterion, label, row in _overall_selection(summary_df):
+        if row is None:
+            lines.append(f"| {criterion.upper()} | {label} | NA | NA | NA | NA | NA | NA |")
+            continue
+        lines.append(
+            f"| {criterion.upper()} | {label} | {DISTRIBUTION_LABEL[row['distribution']]} | "
+            f"{row['vol_spec']} | {_mean_label(row)} | {_format_value(float(row['loglikelihood']))} | "
+            f"{_format_value(float(row['aic']))} | {_format_value(float(row['bic']))} |"
+        )
     return "\n".join(lines)
 
 
@@ -1500,7 +1541,7 @@ def _mean_equation_markdown(best_row: pd.Series, psub: pd.DataFrame) -> str:
             "$$\n"
             "\\hat{\\pi}_{t+1} = SPF_t\n"
             "$$\n"
-            "\nNo mean-process coefficients are estimated in this anchored specification."
+            "\nNo mean-process coefficients are estimated: the conditional mean is the SPF forecast."
         )
 
     def s(v: float) -> str:
@@ -1761,7 +1802,7 @@ def build_parameter_range_section(
         "and AR roots below $1-10^{-6}$ in modulus), so `arch` uses every random start as drawn.",
         "",
         "$\\bar v$ denotes the mean squared residual at `arch`'s mean starting values (OLS "
-        f"residuals for ARX means, $\\pi_t-SPF_{{t-1}}$ for the Constant mean, and $\\pi_t$ for the Zero mean): {vbar}.",
+        f"residuals for ARX means, $\\pi_t-SPF_{{t-1}}$ for the SPF forecast mean, and $\\pi_t$ for the Zero mean): {vbar}.",
         "",
         "| Parameter | `arch` bound / constraint | Random-start draw |",
         "|---|---|---|",
@@ -1871,8 +1912,6 @@ def build_markdown_report(
     lines.append("#set page(margin: auto)")
     lines.append("```")
     lines.append("")
-    if "Monthly.pkl" in sample_note:
-        lines.append('```{raw:typst}\n#set text(fill: rgb("#808080"))\n#show text: set text(fill: rgb("#808080"))\n```\n\n')
     lines.append("# Model Selection Report")
     lines.append("")
     if sample_note:
@@ -1892,58 +1931,92 @@ def build_markdown_report(
     )
     lines.append("")
     lines.append(
-        "The Constant mean uses the professional forecast as the conditional mean and estimates "
-        "no mean coefficients. The OLS regressions reject it, and its residuals remain "
-        "autocorrelated, so each selection is also reported with the Constant mean excluded from "
-        "the candidates. Each table gives, for every distribution and volatility family, the "
-        "selected order and mean process with its log likelihood, AIC, and BIC; the lowest value "
-        "of the selection criterion is shown in red."
+        "Every selection is reported for two sets of candidate mean processes: all mean "
+        "processes, and all mean processes without the SPF forecast mean. The SPF forecast mean "
+        "takes the professional forecast as the conditional mean and has no estimated mean "
+        "coefficients. The OLS regressions reject it and its residuals remain autocorrelated, "
+        "but it can still be selected because it has few parameters."
     )
     lines.append("")
+    overall = _overall_selection(summary_df)
+    winners = {(c, label): row for c, label, row in overall}
+    sentences = []
+    for criterion in ("aic", "bic"):
+        a = winners[(criterion, CANDIDATE_SETS[0][0])]
+        b = winners[(criterion, CANDIDATE_SETS[1][0])]
+        if a is None or b is None:
+            continue
+        name = criterion.upper()
+        if a["model_id"] == b["model_id"]:
+            sentences.append(
+                f"{name} selects the same model, {a['vol_spec']} with the {_mean_label(a)} mean "
+                f"and {DISTRIBUTION_LABEL[a['distribution']]} innovations, with or without the "
+                "SPF forecast mean."
+            )
+        else:
+            sentences.append(
+                f"{name} selects {a['vol_spec']} with the {_mean_label(a)} mean and "
+                f"{DISTRIBUTION_LABEL[a['distribution']]} innovations over all mean processes, "
+                f"and {b['vol_spec']} with the {_mean_label(b)} mean and "
+                f"{DISTRIBUTION_LABEL[b['distribution']]} innovations without the SPF forecast "
+                f"mean ({name} {_format_value(float(b[criterion]))} against "
+                f"{_format_value(float(a[criterion]))})."
+            )
     table_number = 2
+    lines.append(
+        "The first table below gives the overall GARCH-family selection. " + " ".join(sentences)
+        + " The four tables after it give, for every distribution and volatility family, the "
+        "selected order and mean process with its log likelihood, AIC, and BIC; the lowest value "
+        "of the selection criterion in each table is shown in red."
+    )
+    lines.append("")
+    lines.append(build_overall_selection_table(
+        summary_df,
+        title=f"**Table {table_number}: Overall GARCH-family selection, with and without the "
+              "SPF forecast mean**",
+    ))
+    lines.append("")
+    table_number += 1
     for criterion in ["aic", "bic"]:
         name = criterion.upper()
-        lines.append(build_family_panel_table(
-            summary_df, criterion,
-            title=f"**Table {table_number}: Model selection by {name}: GARCH vs GJR vs EGARCH**",
-        ))
-        lines.append("")
-        table_number += 1
-        selected = _family_selection(summary_df, criterion)
-        n_constant = sum(b is not None and b["mean_spec"] == ANCHORED_MEAN for b in selected.values())
-        if n_constant == 0:
-            lines.append(
-                f"No model selected by {name} uses the Constant mean, so excluding it leaves "
-                f"the {name} selection unchanged."
-            )
+        for label, excluded in CANDIDATE_SETS:
+            if excluded:
+                selected = _family_selection(summary_df, criterion)
+                changed = sum(
+                    b is not None and b["mean_spec"] in excluded for b in selected.values()
+                )
+                if changed:
+                    lines.append(
+                        f"{name} selects the SPF forecast mean for {changed} of the "
+                        f"{len(selected)} distribution and family pairs. The next table "
+                        f"repeats the {name} selection without it; only "
+                        f"{'that row changes' if changed == 1 else 'those rows change'}."
+                    )
+                else:
+                    lines.append(
+                        f"No model selected by {name} uses the SPF forecast mean, so the next "
+                        "table repeats the previous one."
+                    )
+                lines.append("")
+                title = (f"**Table {table_number}: Model selection by {name} without the SPF "
+                         "forecast mean: GARCH vs GJR vs EGARCH**")
+            else:
+                title = (f"**Table {table_number}: Model selection by {name} over all mean "
+                         "processes: GARCH vs GJR vs EGARCH**")
+            lines.append(build_family_panel_table(summary_df, criterion, title=title,
+                                                  exclude_means=excluded))
             lines.append("")
-            continue
-        lines.append(
-            f"{name} selects the Constant mean for {n_constant} of the {len(selected)} "
-            f"distribution and family pairs. The next table repeats the {name} selection with "
-            "the Constant mean excluded from the candidates."
-        )
-        lines.append("")
-        lines.append(build_family_panel_table(
-            summary_df, criterion, exclude_means=(ANCHORED_MEAN,),
-            title=f"**Table {table_number}: Model selection by {name}, excluding the Constant "
-                  "mean: GARCH vs GJR vs EGARCH**",
-        ))
-        lines.append("")
-        table_number += 1
+            table_number += 1
     lines.append(build_all_model_results_table(summary_df))
     lines.append("")
 
     lines.append("## Best Models by Criterion and Volatility Family")
     lines.append("")
     lines.append(
-        "For each criterion and each volatility family, the selected model is the best "
-        "across mean-process choices, orders, and distributions using stable & successful fits. "
-        "Each criterion is followed by the selections with the Constant mean excluded, for the "
-        "families whose selected model changes."
-    )
-    lines.append(
-        f"The main result tables contain {len(summary_df)} reported model combinations."
+        "For each criterion and each volatility family, the selected model is the best admissible "
+        "estimate across mean processes, orders, and distributions, among the "
+        f"{len(summary_df)} model combinations. Each criterion is followed by the selections "
+        "without the SPF forecast mean, for the families whose selected model changes."
     )
     lines.append("")
 
@@ -1963,12 +2036,12 @@ def build_markdown_report(
                 lines.append(_model_detail_markdown(best, param_df))
             lines.append("")
         changed = [family for family in VOL_FAMILIES
-                   if best_all[family] is not None and best_all[family]["mean_spec"] == ANCHORED_MEAN]
-        lines.append(f"### {name}, excluding the Constant mean")
+                   if best_all[family] is not None and best_all[family]["mean_spec"] == SPF_FORECAST_MEAN]
+        lines.append(f"### {name}, without the SPF forecast mean")
         lines.append("")
         if not changed:
             lines.append(
-                f"None of the {name}-selected models above uses the Constant mean; excluding it "
+                f"None of the {name}-selected models above uses the SPF forecast mean; excluding it "
                 "leaves them unchanged."
             )
             lines.append("")
@@ -1978,16 +2051,16 @@ def build_markdown_report(
             lines.append(
                 f"The {name}-selected {' and '.join(unchanged)} "
                 f"model{'s' if len(unchanged) > 1 else ''} above "
-                f"{'do' if len(unchanged) > 1 else 'does'} not use the Constant mean and "
+                f"{'do' if len(unchanged) > 1 else 'does'} not use the SPF forecast mean and "
                 f"{'are' if len(unchanged) > 1 else 'is'} unchanged."
             )
             lines.append("")
-        ex_pool = pool[pool["mean_spec"] != ANCHORED_MEAN]
+        ex_pool = pool[pool["mean_spec"] != SPF_FORECAST_MEAN]
         for family in changed:
             lines.append(f"#### {family}")
             best = _best_row(ex_pool[ex_pool["vol_family"] == family], criterion)
             if best is None:
-                lines.append("No stable converged estimate with an ARX mean was available.")
+                lines.append("No admissible estimate with another mean process was available.")
             else:
                 lines.append(_model_detail_markdown(best, param_df))
             lines.append("")

@@ -85,6 +85,15 @@ The mean-process menu, mean-parameter bounds, mean-stationarity checks, density
 evaluator, random-search protocol, and selection rules are identical to the
 other BEGE specifications (see `BEGE_GARCH/README.md`).
 
+As in every BEGE specification, the estimation imposes the variance band of
+the selection rules during optimization: a parameter vector whose implied
+conditional variance leaves $[10^{-5}V,\ 10^{5}V]$ at any date, with $V$ the
+sample variance of the residuals, receives the penalty value (user decision
+2026-12-21). For BEGE-EGARCH the band matters: without it, the first
+exact-density search drove a shape to the log-shape cap $e^{50}$, where the
+conditional variance exceeds $10^{11}$. The earlier stabilized-density search
+ran without it, and none of its estimates violates the band.
+
 ## Estimation Scripts
 
 - `BEGE_EGARCH1.py` — seed-level random-search job (same CLI as the Full BEGE

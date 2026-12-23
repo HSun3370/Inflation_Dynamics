@@ -124,13 +124,11 @@ def comparison_text(table):
         '“Symmetric-p” and “Positive-only-p” in the table both retain full n dynamics.']
     for frequency, (_, nobs, period) in FREQUENCIES.items():
         sub = table.loc[table.frequency.eq(frequency)]
-        if frequency == 'monthly':
-            parts.append('```{raw:typst}\n#set text(fill: rgb("#808080"))\n#show text: set text(fill: rgb("#808080"))\n```')
         parts.extend([f'## {frequency.title()}', f'Sample: {period}; $N={nobs}$.',
             r'| Mean | Restriction | LogLik | $\Delta\ell$ | $\Delta$AIC | $\Delta$BIC |',
             '|---|---|---:|---:|---:|---:|'])
         for r in sub.itertuples():
-            mean = 'Constant' if r.mean == 'constant' else r.mean
+            mean = 'SPF forecast' if r.mean == 'constant' else r.mean
             parts.append(f'| {mean} | {r.label} | {r.loglik:.4f} | {r.delta_loglik:.4f} | {r.delta_AIC:.4f} | {r.delta_BIC:.4f} |')
         parts.append('')
         for folder, (_, label) in SPECS.items():
@@ -139,7 +137,7 @@ def comparison_text(table):
             winner = selected.loc[selected.AIC.idxmin()]
             parts.append(f'**{label}/full-n:** lower AIC than Full BEGE in {a} of the four means '
                          f'and lower BIC in {b}. Its lowest AIC is {winner.AIC:.4f} '
-                         f'with {"Constant" if winner["mean"] == "constant" else winner["mean"]}.')
+                         f'with {"SPF forecast" if winner["mean"] == "constant" else winner["mean"]}.')
         if (sub.delta_loglik > 1e-4).any():
             parts.append('Some restricted fits exceed the saved Full BEGE likelihood. Because '
                 'the restricted parameter vectors are feasible for Full BEGE, this identifies '
@@ -225,7 +223,7 @@ def update_abstract_and_rankings():
         'estimation workflows, and best-model reporting used to study U.S. quarterly inflation dynamics. '
         'On the quarterly sample, the lowest '
         f'AIC among the reported models is {a.aic:.4f} for {a.model}; the lowest BIC is '
-        f'{b.bic:.4f} for {b.model}. The specification labeled Constant uses the SPF-anchored mean.')
+        f'{b.bic:.4f} for {b.model}.')
     text, count = re.subn(r'(\+\+\+ \{"part": "abstract"\}\n).*?(\n\+\+\+)',
                          lambda m: m[1]+opening+m[2], text, count=1, flags=re.S)
     if count != 1:
@@ -233,9 +231,9 @@ def update_abstract_and_rankings():
     path.write_text(text)
     # Recompute the exclusion comparison rather than retaining potentially stale winners.
     notes_path = ROOT/'RevisionResponses/responses.json'; notes = json.loads(notes_path.read_text())
-    no_constant = ranked.loc[~ranked.model.str.contains(r'(?:^|, )Constant(?:,|$)')].sort_values('bic')
+    no_constant = ranked.loc[~ranked.model.str.contains(r'(?:^|, )(?:Constant|SPF forecast)(?:,|$)')].sort_values('bic')
     monthly = pd.read_csv(ROOT/'ModelComparison/model_ranking_monthly.csv')
-    monthly = monthly.loc[~monthly.model.str.contains(r'ARX\([12],0\)|(?:^|, )Constant(?:,|$)', regex=True)]
+    monthly = monthly.loc[~monthly.model.str.contains(r'ARX\([12],0\)|(?:^|, )(?:Constant|SPF forecast)(?:,|$)', regex=True)]
     mb = monthly.sort_values('bic').iloc[0]
     for note in notes:
         if note['id'] == 'B1':

@@ -66,14 +66,6 @@ MEAN_FILE_STEMS = {
     "ARX(2,2)": "ARX_2_2",
 }
 REPO_ROOT = Path(__file__).resolve().parents[1]
-# Monthly reports are de-emphasized in the PDF, as for the GARCH and regime-switching results.
-MONTHLY_TYPST_STYLE = [
-    "```{raw:typst}",
-    '#set text(fill: rgb("#808080"))',
-    '#show text: set text(fill: rgb("#808080"))',
-    "```",
-    "",
-]
 GITHUB_BLOB_BASE = os.environ.get(
     "BEGE_GITHUB_BLOB_BASE",
     "https://github.com/HSun3370/Inflation_Dynamics/blob/main",
@@ -354,7 +346,11 @@ def run_seed_estimation(
     density_hyperu_method: str,
     compute_se: bool,
     output_dir: Path | None = None,
+    estimator_kwargs: dict | None = None,
 ) -> None:
+    """Random-start search for one seed. ``estimator_kwargs`` are passed on to
+    ``estimator`` (none by default; every estimator imposes the variance band itself)."""
+    estimator_kwargs = dict(estimator_kwargs or {})
     output_dir = script_dir / "output" if output_dir is None else Path(output_dir)
     raw_dir = output_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -374,6 +370,8 @@ def run_seed_estimation(
         f"{n_draws} draws each, {n_starts} starts per draw "
         f"({total_starts:,} optimizer starts)."
     )
+    if estimator_kwargs:
+        print(f"Estimator options: {estimator_kwargs}")
 
     all_rows: list[dict] = []
     out_file = raw_dir / seed_output_name(seed)
@@ -395,6 +393,7 @@ def run_seed_estimation(
                     compute_se=compute_se,
                     density_hyperu_method=density_hyperu_method,
                     print_summary=print_summary,
+                    **estimator_kwargs,
                 )
                 row = result_to_row(
                     result,
@@ -681,7 +680,7 @@ def _selection_metrics_for_row(
     specs_by_mean: dict[str, dict],
 ) -> dict[str, float]:
     from BEGE_GARCH.BEGE_GARCH import gjr_recursion
-    from BEGE_GARCH.BEGE_GARCH import bege_implied_variance
+    from BEGE_GARCH.BEGE_GARCH import bege_implied_variance, bege_variance_band
     from BEGE_GARCH.BEGE_Density.BEGE_density import BEGE_log_density
 
     if model_family in RESTRICTIONS:
@@ -839,6 +838,14 @@ def _selection_metrics_for_row(
         "selection_cond_var_max": float(np.max(cond_var)),
         "selection_cond_var_mean": float(np.mean(cond_var)),
     }
+    band_lower, band_upper = bege_variance_band(residuals)
+    metrics["selection_variance_band_lower"] = float(band_lower)
+    metrics["selection_variance_band_upper"] = float(band_upper)
+    metrics["selection_variance_band_ok"] = bool(
+        np.all(np.isfinite(cond_var))
+        and np.all(cond_var >= band_lower)
+        and np.all(cond_var <= band_upper)
+    )
     metrics.update(_path_quantile_metrics("selection_p_t", pseries))
     metrics.update(_path_quantile_metrics("selection_n_t", nseries))
     metrics.update(_path_quantile_metrics("selection_cond_var", cond_var))
@@ -1571,6 +1578,9 @@ def add_selection_diagnostics(
             "selection_cond_var_median": np.nan,
             "selection_cond_var_max": np.nan,
             "selection_cond_var_mean": np.nan,
+            "selection_variance_band_lower": np.nan,
+            "selection_variance_band_upper": np.nan,
+            "selection_variance_band_ok": False,
         }
         diag.update(_empty_path_quantile_metrics())
 
@@ -1600,6 +1610,8 @@ def add_selection_diagnostics(
                 diag["selection_high_shape_density"] = True
             if not np.isfinite(diag["selection_cond_var_min"]) or diag["selection_cond_var_min"] <= 0.0:
                 reasons.append("nonpositive conditional variance path")
+            if not diag["selection_variance_band_ok"]:
+                reasons.append("conditional variance outside [1e-5, 1e5] x residual variance")
 
             names, theta = _parameter_vector_from_row(row, model_family)
             bounds = _bounds_for_row(specs_by_mean[row["mean_type"]], row["mean_type"], model_family)
@@ -2026,7 +2038,6 @@ def write_markdown_summary(
         "#set page(margin: auto)",
         "```",
         "",
-        *(MONTHLY_TYPST_STYLE if data_frequency() == "monthly" else []),
         f"# {title}",
         "",
         f"Generated: `{datetime.now().isoformat(timespec='seconds')}`",
@@ -2100,6 +2111,9 @@ def selection_diagnostics_view(df: pd.DataFrame) -> pd.DataFrame:
         "selection_bounds_ok",
         "selection_constraints_ok",
         "selection_mean_stationary",
+        "selection_variance_band_ok",
+        "selection_variance_band_lower",
+        "selection_variance_band_upper",
         "selection_recursion_init_p",
         "selection_recursion_init_n",
         "selection_shape_max",
@@ -2269,7 +2283,7 @@ def collect_results(
             summary_path.read_text(encoding="utf-8").replace(
                 "This report shows only the single likelihood-best admissible estimate.",
                 "This report shows the single likelihood-best admissible estimate among "
-                + ", ".join("Constant" if mean == "constant" else mean for mean in report_mean_types)
+                + ", ".join("SPF forecast" if mean == "constant" else mean for mean in report_mean_types)
                 + ". The CSV files retain the complete research search.",
             ), encoding="utf-8",
         )

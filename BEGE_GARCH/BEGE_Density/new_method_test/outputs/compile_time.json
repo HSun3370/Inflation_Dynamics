@@ -1,0 +1,6 @@
+{
+ "import_seconds": 1.9706311050103977,
+ "first_density_call_seconds": 2.0573668040015036,
+ "first_partials_call_seconds": 2.323286459009978,
+ "warm_call_seconds": 0.0011850070004584268
+}

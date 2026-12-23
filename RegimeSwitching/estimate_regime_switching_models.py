@@ -5,6 +5,7 @@ Outputs:
 - results/regime_switching_parameters.csv
 - results/regime_switching_attempts.csv.gz (every optimizer start; not tracked in git)
 - results/regime_switching_stability_attempts.csv (final-solution perturbation checks)
+- results/regime_switching_diagnostics.csv (search hits)
 - results/regime_switching_results.md
 - results/regime_switching_best_model.md
 
@@ -50,6 +51,7 @@ import MarkovRegression_t
 from joint_em import JointMeanMarkovRegression
 from ols_initialization import draw_ols_start, ols_reference
 from regime_moments import build_jump_section, build_moment_section
+import regime_diagnostics as rd
 
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
 warnings.filterwarnings("ignore", category=EstimationWarning)
@@ -61,23 +63,6 @@ ROOT = Path(__file__).resolve().parents[1]
 RS_DIR = Path(__file__).resolve().parent
 OUT_DIR = RS_DIR / "results"
 TYPST_PREAMBLE = "```{raw:typst}\n#set page(margin: auto)\n```"
-MONTHLY_TYPST_STYLE = (
-    '```{raw:typst}\n'
-    '#set text(fill: rgb("#808080"))\n'
-    '#show text: set text(fill: rgb("#808080"))\n'
-    '```\n\n'
-)
-
-
-def style_monthly_report(markdown: str, data_path: Path | None) -> str:
-    """De-emphasize monthly PDF reports without changing estimation results."""
-    if data_path is not None and "monthly" in data_path.name.lower():
-        return markdown.replace(
-            TYPST_PREAMBLE, TYPST_PREAMBLE + "\n\n" + MONTHLY_TYPST_STYLE, 1
-        )
-    return markdown
-
-
 N_STARTS = 5000
 # Raised from 50 at the user's request (2026-11-11): in a 40-start test on the leading quarterly
 # specification, more EM iterations brought more starts to the best optimum without longer run times.
@@ -92,7 +77,8 @@ STABILITY_MAX_ROUNDS = 3
 # v4: all Gaussian starts use full-sample OLS +/- 2 HAC SE and Dirichlet(1) rows.
 # Retain the joint EM mean update and the existing optimization/acceptance rules.
 METHODOLOGY_VERSION = "bekaert-identification-stability-v4-ols-dirichlet"
-REGIME_COLORS = ["#d62728", "#2ca02c", "#1f77b4"]
+# First three slots of the validated categorical palette (distinct under colour-vision deficiency).
+REGIME_COLORS = ["#257de0", "#f47230", "#00b894"]
 
 
 @dataclass(frozen=True)
@@ -170,9 +156,19 @@ def load_effective_sample(path: Path | None = None) -> pd.DataFrame:
     return df
 
 
-# Means without an estimated intercept: Constant anchors the mean at SPF_t, and Zero has
+# Means without an estimated intercept: the SPF forecast mean (internal name "Constant")
+# anchors the mean at SPF_t, and Zero has
 # no conditional mean (inflation itself is the residual). Both switch only the variance.
 NO_INTERCEPT_MEANS = {"Constant", "Zero"}
+
+# Reader-facing mean labels (user decision 2026-12-22): the internal name "Constant",
+# kept in the saved results, is reported as "SPF forecast".
+MEAN_DISPLAY = {"Constant": "SPF forecast"}
+
+
+def mean_display(name: Any) -> str:
+    """Reader-facing label of a saved mean-process name."""
+    return MEAN_DISPLAY.get(str(name), str(name))
 
 
 def mean_processes() -> list[MeanProcessSpec]:
@@ -840,14 +836,38 @@ def select_model(
     return summary_row, chosen["parameter_rows"], attempt_rows
 
 
-def build_results_markdown(results_df: pd.DataFrame) -> str:
-    # Keep only valid Normal estimates; fallbacks and Student-t excluded from display.
-    valid_df = results_df[
+def reported_estimates(results_df: pd.DataFrame) -> pd.DataFrame:
+    """Verified Normal estimates: the specifications that enter the results tables."""
+    return results_df[
         (results_df["checks_passed"] == True) &
         (results_df["error_distribution"] == "Normal")
     ]
+
+
+def compute_diagnostics(
+    df: pd.DataFrame,
+    results_df: pd.DataFrame,
+    params_df: pd.DataFrame,
+    attempts_df: pd.DataFrame | None,
+) -> pd.DataFrame:
+    """Search hits of every reported estimate."""
+    return rd.search_hits(reported_estimates(results_df), attempts_df)
+
+
+def build_results_markdown(
+    results_df: pd.DataFrame, diagnostics: pd.DataFrame | None = None, note: str | None = None,
+) -> str:
+    """Results page; ``note`` is printed as a footnote on the log likelihoods (monthly page)."""
+    # Keep only valid Normal estimates; fallbacks and Student-t excluded from display.
+    valid_df = reported_estimates(results_df)
+    if diagnostics is not None and not diagnostics.empty:
+        valid_df = valid_df.merge(diagnostics, on="model_label", how="left", validate="one_to_one")
+    else:
+        valid_df = valid_df.assign(search_hits=np.nan)
     view = valid_df[
         [
+            "model_label",
+            "error_distribution",
             "mean_process",
             "k_regimes",
             "switching_ar",
@@ -856,6 +876,7 @@ def build_results_markdown(results_df: pd.DataFrame) -> str:
             "llf",
             "aic",
             "bic",
+            "search_hits",
         ]
     ].copy()
 
@@ -889,8 +910,15 @@ def build_results_markdown(results_df: pd.DataFrame) -> str:
             "llf": "LogLik",
             "aic": "AIC",
             "bic": "BIC",
+            "search_hits": "Hits",
         }
     )
+    # Nesting is checked on the reported estimates; the internal columns are then dropped.
+    nest_frame = view.rename(columns={"Mean": "mean_process", "K": "k_regimes",
+                                      "Sw.AR": "switching_ar", "Sw.SPF": "switching_spf",
+                                      "Sw.Dist": "switching_distribution", "LogLik": "llf"})
+    n_pairs, violations = rd.nesting_check(nest_frame)
+    view = view.drop(columns=["model_label", "error_distribution"])
     view = view.drop(
         columns=[
             "_mean_order",
@@ -899,10 +927,15 @@ def build_results_markdown(results_df: pd.DataFrame) -> str:
             "_sw_var_order",
         ]
     )
+    view["Mean"] = view["Mean"].map(mean_display)
 
     selection = build_selection_markdown(view)
     for c in ["LogLik", "AIC", "BIC"]:
         view[c] = view[c].map(lambda x: f"{x:.4f}")
+    has_diagnostics = view["Hits"].notna().any()
+    view["Hits"] = view["Hits"].map(lambda x: "NA" if pd.isna(x) else f"{int(x):,}")
+    if not has_diagnostics:
+        view = view.drop(columns=["Hits"])
 
     n_starts = int(results_df["fit_attempts"].max())
     intro = (
@@ -912,6 +945,24 @@ def build_results_markdown(results_df: pd.DataFrame) -> str:
         "Regimes are labeled by increasing innovation variance. `Sw.Dist` reflects "
         "whether $\\sigma^2$ is regime-specific."
     )
+    if has_diagnostics:
+        intro += (
+            f" Hits is the number of the {n_starts:,} starts whose admissible optimum lies within "
+            f"$10^{{-3}}$ of the reported log likelihood."
+        )
+    if note:
+        intro += (" Log likelihoods are comparable across the specifications at this frequency, "
+                  f"but not with those of the other frequency.[^{MONTHLY_LOGLIK_FOOTNOTE}]")
+    if violations:
+        listed = "; ".join(f"{a} below {b} by {gap:.4f}" for a, b, gap in violations)
+        intro += (f"\n\nNesting check: in {len(violations)} of {n_pairs} nested pairs the larger "
+                  f"specification has the lower log likelihood ({listed}), so its search missed "
+                  "a higher optimum.")
+    elif n_pairs:
+        intro += ("\n\nNesting check: whenever one reported specification restricts another "
+                  "(fewer regimes, fewer switching coefficients, or fewer mean regressors), the "
+                  "larger specification has at least as high a log likelihood, as it must at a "
+                  "global maximum.")
     if "verification_methodology" not in results_df:
         intro = (
             f"These saved estimates were selected from {n_starts:,} starts under the "
@@ -926,49 +977,220 @@ def build_results_markdown(results_df: pd.DataFrame) -> str:
             "updated collection rules; verification of saved estimates checks their "
             "local stability only."
         )
-    return TYPST_PREAMBLE + "\n\n" + intro + "\n\n" + _markdown_table(view) + selection
+    footnote = f"\n\n[^{MONTHLY_LOGLIK_FOOTNOTE}]: {note}\n" if note else ""
+    return TYPST_PREAMBLE + "\n\n" + intro + "\n\n" + _markdown_table(view) + selection + footnote
+
+
+MONTHLY_LOGLIK_FOOTNOTE = "monthly-loglik"
+
+
+def _period_label(period: Any) -> str:
+    year, month = str(period).split("-")[:2]
+    return f"{year}M{int(month)}"
+
+
+def _observation_loglik(result: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """ln f(pi_{t+1} | F_t) at every date, with the regime means and variances."""
+    model, params = result.model, np.asarray(result.params)
+    k = model.k_regimes
+    mu = np.column_stack([
+        model.exog @ params[model.parameters[i, "exog"]] if model.exog is not None
+        else np.zeros(model.nobs) for i in range(k)])
+    sigma2 = np.array([params[model.parameters[i, "variance"]][0] for i in range(k)])
+    density = np.exp(-0.5 * (np.log(2 * np.pi * sigma2) + (np.asarray(model.endog)[:, None] - mu) ** 2 / sigma2))
+    return np.log((density * np.asarray(result.predicted_marginal_probabilities)).sum(axis=1)), mu, sigma2
+
+
+def monthly_likelihood_note(
+    df: pd.DataFrame, results_df: pd.DataFrame, params_df: pd.DataFrame,
+    diagnostics: pd.DataFrame | None = None,
+) -> str:
+    """Footnote of the monthly results page: why the monthly log likelihoods are high.
+
+    Every number is computed from the saved estimates. The explanation of the three-regime
+    gain and of the degenerate optimum (user request 2026-12-23, analysis in README.md,
+    Implementation Notes) is printed only while the estimates still support it; otherwise
+    a warning asks for the footnote to be revised.
+    """
+    reported = reported_estimates(results_df)
+    reported = reported[reported["mean_process"] != "Zero"]  # Zero is not part of the report
+    def fit(row):
+        rows = params_df[params_df["model_label"] == row["model_label"]]
+        return _reconstruct_result_from_saved_params(df, row, rows)
+    sigmas = np.sqrt(params_df[params_df["model_label"].isin(reported["model_label"])
+                               & params_df["parameter_raw"].str.startswith("sigma2")]["estimate"].astype(float))
+    best = reported.loc[reported["aic"].idxmin()]
+    best_result = fit(best)
+    obs_best, _, sigma2 = _observation_loglik(best_result)
+    parts = [
+        "Monthly log likelihoods are positive because monthly inflation is measured in percent "
+        f"per month: the regime volatilities of the reported estimates lie between {sigmas.min():.2f} "
+        f"and {sigmas.max():.2f} percentage points, so the normal densities exceed one at most dates "
+        f"(the log density is positive at {100 * np.mean(obs_best > 0):.0f} percent of the dates for "
+        "the selected model)."
+    ]
+    two = reported[(reported["mean_process"] == best["mean_process"]) & (reported["k_regimes"] == 2)
+                   & (reported["switching_ar"] == best["switching_ar"])
+                   & (reported["switching_spf"] == best["switching_spf"])]
+    supported = int(best["k_regimes"]) == 3 and best["switching_ar"] == "Y" and len(two) == 1
+    if supported:
+        obs_two, _, _ = _observation_loglik(fit(two.iloc[0]))
+        gain = float(best["llf"] - two.iloc[0]["llf"])
+        est = dict(zip(params_df.loc[params_df["model_label"] == best["model_label"], "parameter"],
+                       params_df.loc[params_df["model_label"] == best["model_label"], "estimate"].astype(float)))
+        rho = [(est.get(f"Inflation_lag_1[{r}]", np.nan), est.get(f"Inflation_lag_2[{r}]", 0.0)) for r in range(3)]
+        smoothed = np.asarray(best_result.smoothed_marginal_probabilities)
+        years = np.array([int(str(d)[:4]) for d in df.index])
+        era_a, era_b = (years >= 1978) & (years <= 1981), (years >= 1990) & (years <= 2006)
+        persistent = int(np.argmax([sum(rho[0]), sum(rho[1])]))
+        other = 1 - persistent
+        gains = pd.Series(obs_best - obs_two, index=[_period_label(d) for d in df.index]).sort_values(ascending=False)
+        n_top = int(np.argmax(gains.cumsum().to_numpy() >= gain)) + 1
+        hits = (np.nan if diagnostics is None or diagnostics.empty else
+                diagnostics.set_index("model_label").loc[best["model_label"], "search_hits"])
+        supported = (gain > 10 and np.sqrt(sigma2[1] / sigma2[0]) < 1.2
+                     and smoothed[era_a, persistent].mean() > 0.6 and smoothed[era_b, other].mean() > 0.5
+                     and {"2008M11", "2022M7"} <= set(gains.index[:10])
+                     and bool(best["stability_verified"]) and np.isfinite(hits))
+    if supported:
+        parts.append(
+            f"The three-regime {mean_display(best['mean_process'])} model in which the intercept and the "
+            f"AR coefficients switch reaches {best['llf']:.2f}, {gain:.2f} above the two-regime model with "
+            "the same switching coefficients, because the third regime lets the persistence of calm "
+            f"months change. Regimes 1 and 2 have similar volatilities ({np.sqrt(sigma2[0]):.2f} and "
+            f"{np.sqrt(sigma2[1]):.2f}). Regime {persistent + 1}, with "
+            f"$\\rho_1+\\rho_2={sum(rho[persistent]):.2f}$, takes "
+            f"{100 * smoothed[era_a, persistent].mean():.0f} percent of the smoothed probability in "
+            f"1978--1981, when monthly inflation averaged {df['Inflation'].to_numpy()[era_a].mean():.2f} "
+            f"percent; regime {other + 1}, with $\\rho_1={rho[other][0]:.2f}$ and "
+            f"$\\rho_2={rho[other][1]:.2f}$, takes {100 * smoothed[era_b, other].mean():.0f} percent in "
+            f"1990--2006, when it averaged {df['Inflation'].to_numpy()[era_b].mean():.2f} percent; regime 3 "
+            "takes the volatile months. With two regimes, one regime must absorb the volatile months, "
+            f"so the persistence of calm months cannot change. About {n_top} of the {len(df)} months "
+            "account for the gain, mostly the persistent high-inflation months of the late 1970s and "
+            "months around large energy-price swings such as 2008M11 and 2022M7. The estimate is not "
+            f"degenerate: it returned in all {int(best['stability_reps'])} perturbation refits and was "
+            f"reached by {int(hits):,} of the {int(best['fit_attempts']):,} starts."
+        )
+    elif int(best["k_regimes"]) == 3:
+        print("[REPORT] monthly log-likelihood footnote: the three-regime explanation no longer matches "
+              "the estimates; revise monthly_likelihood_note.", flush=True)
+    failed = results_df[(results_df["error_distribution"] == "Normal") & ~results_df["checks_passed"].astype(bool)
+                        & (results_df["min_sigma2"] < 1e-4) & (results_df["llf"] > best["llf"])
+                        & (results_df["nobs"] == len(df))]
+    for _, row in failed.iterrows():
+        result = fit(row)
+        if not np.isclose(result.llf, row["llf"], atol=1e-6, rtol=0):
+            continue
+        _, _, s2 = _observation_loglik(result)
+        tiny = int(np.argmin(s2))
+        # Longest run of consecutive dates assigned to the low-volatility regime.
+        assigned = np.asarray(result.smoothed_marginal_probabilities)[:, tiny] > 0.5
+        runs, start = [], None
+        for i, flag in enumerate(np.r_[assigned, False]):
+            if flag and start is None:
+                start = i
+            elif not flag and start is not None:
+                runs.append(np.arange(start, i))
+                start = None
+        dates = max(runs, key=len) if runs else np.array([], dtype=int)
+        pi = df["Inflation"].to_numpy()[dates]
+        steps = np.diff(20.0 / pi)  # index levels implied by pi = 100 x 0.2 / P_{t-1}
+        if len(dates) < 3 or np.any(np.abs(steps - 0.2) > 1e-3):
+            print(f"[REPORT] monthly log-likelihood footnote: degenerate optimum {row['model_label']} "
+                  "no longer matches the rounded-index explanation; revise monthly_likelihood_note.", flush=True)
+            continue
+        switching = "intercept and AR coefficient" if row["mean_process"] == "ARX(1,1)" else "intercept and AR coefficients"
+        parts.append(
+            f"A higher optimum of the three-regime {mean_display(row['mean_process'])} model with switching "
+            f"{switching}, {row['llf']:.2f}, is degenerate and is not reported: one regime has volatility "
+            f"{np.sqrt(s2[tiny]):.3f} and fits mainly {_period_label(df.index[dates[0]])}--"
+            f"{_period_label(df.index[dates[-1]])}, when the published price index, reported to one "
+            "decimal until 2006, rose by exactly 0.2 index points every month, so that monthly "
+            "inflation, $100\\times0.2/P_{t-1}$ percent with $P_{t-1}$ the index level, followed a "
+            "smooth deterministic path."
+        )
+    return " ".join(parts)
+
+
+def results_page_markdown(
+    results_df: pd.DataFrame, diagnostics: pd.DataFrame | None, params_df: pd.DataFrame | None,
+    df: pd.DataFrame, data_path: Path | None,
+) -> str:
+    """Results page of one frequency, with the log-likelihood footnote on the monthly page."""
+    monthly = data_path is not None and "monthly" in data_path.name.lower()
+    note = (monthly_likelihood_note(df, results_df, params_df, diagnostics)
+            if monthly and params_df is not None and diagnostics is not None else None)
+    return build_results_markdown(results_df, diagnostics, note)
 
 
 def build_selection_markdown(view: pd.DataFrame) -> str:
-    """AIC- and BIC-selected specifications, over all means and without the Constant mean.
+    """AIC- and BIC-selected specifications for two sets of candidate mean processes.
 
-    The Constant mean uses the professional forecast as the conditional mean with no
-    estimated mean coefficients; it is strongly rejected by the OLS regressions, so each
-    selection is also reported with it excluded. `view` holds the reported (verified
-    Normal) estimates with numeric LogLik, AIC and BIC.
+    The sets are all mean processes and all mean processes without the SPF forecast mean,
+    which the OLS regressions reject (advisor request of 2026-11-25, restored by the user on
+    2026-12-22). `view` holds the reported (verified Normal) estimates with numeric LogLik,
+    AIC and BIC and reader-facing mean labels.
     """
     if view.empty:
         return ""
+    spf = mean_display("Constant")
+    candidate_sets = (("All mean processes", view),
+                      ("Without SPF forecast", view[view["Mean"] != spf]))
     columns = ["Mean", "K", "Sw.AR", "Sw.SPF", "Sw.Dist", "LogLik", "AIC", "BIC"]
-    rows, changed = [], []
+    rows, picks = [], {}
     for criterion in ("AIC", "BIC"):
-        best_all = view.loc[view[criterion].idxmin()]
-        ex = view[view["Mean"] != "Constant"]
-        for label, best in (("All means", best_all),
-                            ("Excluding Constant", ex.loc[ex[criterion].idxmin()] if not ex.empty else None)):
-            if best is None:
+        for label, pool in candidate_sets:
+            if pool.empty:
                 continue
+            best = pool.loc[pool[criterion].idxmin()]
+            picks[(criterion, label)] = best
             rows.append({"Criterion": criterion, "Candidate means": label,
                          **{c: best[c] for c in columns}})
-        if best_all["Mean"] == "Constant":
-            changed.append(criterion)
     table = pd.DataFrame(rows)
     for c in ["LogLik", "AIC", "BIC"]:
         table[c] = table[c].map(lambda x: f"{x:.4f}")
-    if changed:
-        note = (f"{' and '.join(changed)} {'select' if len(changed) > 1 else 'selects'} the "
-                "Constant mean; the rows labeled Excluding Constant give the selection with the "
-                "Constant mean removed from the candidates.")
-    else:
-        note = ("Neither criterion selects the Constant mean, so excluding it leaves both "
-                "selections unchanged.")
+    sentences, unchanged = [], []
+    for criterion in ("AIC", "BIC"):
+        a = picks.get((criterion, candidate_sets[0][0]))
+        b = picks.get((criterion, candidate_sets[1][0]))
+        if a is None or b is None:
+            continue
+        if a.name == b.name:
+            unchanged.append(criterion)
+        else:
+            sentences.append(
+                f"Without the SPF forecast mean, {criterion} selects the {b['Mean']} mean with "
+                f"K={b['K']} ({criterion} {b[criterion]:.4f} against {a[criterion]:.4f}).")
+    if unchanged:
+        sentences.insert(0, "Excluding the SPF forecast mean leaves the "
+                         + (" and the ".join(unchanged)) + f" selection{'s' if len(unchanged) > 1 else ''} unchanged.")
+    # Which parameters switch in the selections over all mean processes.
+    described = []
+    for criterion in ("AIC", "BIC"):
+        pick = picks.get((criterion, candidate_sets[0][0]))
+        if pick is not None:
+            described.append(f"{criterion} selects {pick['Mean']} with $K={int(pick['K'])}$, "
+                             f"in which {_switching_phrase(pick)}")
+    if len(described) == 2:
+        sentences.append("Over all mean processes, " + "; ".join(described) + ".")
     return (
-        "\n\nThe Constant mean uses the professional forecast as the conditional mean and estimates "
-        "no mean coefficients. The OLS regressions reject it, so the selection by each criterion is "
-        f"also reported with the Constant mean excluded from the candidates. {note} The best-model "
-        "page that follows reports the AIC-selected specification.\n\n"
-        "**Model selection by AIC and BIC**\n\n" + _markdown_table(table)
+        "\n\nEach selection is reported for two sets of candidate mean processes: all mean "
+        "processes, and all mean processes without the SPF forecast mean, which the OLS "
+        "regressions reject. " + " ".join(sentences) + " The best-model section that follows "
+        "reports the AIC-selected specification over all mean processes.\n\n"
+        "**Model selection by AIC and BIC, with and without the SPF forecast mean**\n\n"
+        + _markdown_table(table)
     )
+
+
+def _switching_phrase(row: pd.Series) -> str:
+    """Which blocks of a reported specification switch with the regime."""
+    if row["Sw.AR"] != "Y":
+        return "only the volatility switches"
+    if row["Sw.SPF"] == "Y":
+        return "every mean coefficient and the volatility switch"
+    return "the intercept, the AR coefficients, and the volatility switch"
 
 
 def _fmt4(x: Any) -> str:
@@ -981,20 +1203,49 @@ def _fmt4(x: Any) -> str:
     return f"{val:.4f}"
 
 
-def _parameter_label(base_name: str, switches: bool = False) -> str:
-    """Symbol of a parameter; a switching parameter is written as a function of the regime s."""
-    symbols = {
-        "const": "\\alpha",
-        "Inflation_lag_1": "\\rho_1",
-        "Inflation_lag_2": "\\rho_2",
-        "SPF": "\\phi_1",
-        "SPF_lag_1": "\\phi_2",
-        "sigma2": "\\sigma",
-        "nu": "\\nu",
-    }
-    if base_name not in symbols:
+# Symbol and lag of each parameter. The regime enters only as a subscript, as in the
+# teaching notes: alpha_s is the intercept in regime s, rho_{1,s} the lag-1 AR coefficient.
+# A mean with a single inflation lag (or a single SPF term) drops the lag subscript, as in
+# the methodology's example: ARX(1,1) has rho_s and phi, ARX(2,2) rho_{1,s}, phi_1, phi_2.
+_SYMBOLS = {
+    "const": ("\\alpha", ""),
+    "Inflation_lag_1": ("\\rho", "1"),
+    "Inflation_lag_2": ("\\rho", "2"),
+    "SPF": ("\\phi", "1"),
+    "SPF_lag_1": ("\\phi", "2"),
+    "sigma2": ("\\sigma", ""),
+    "nu": ("\\nu", ""),
+}
+
+
+def _lag_subscripts(exog_cols: list[str] | None) -> dict[str, str]:
+    """Lag subscript of each regressor; dropped when its block has a single term."""
+    lags = {name: lag for name, (_, lag) in _SYMBOLS.items()}
+    if exog_cols is not None:
+        if sum(is_ar_col(c) for c in exog_cols) == 1:
+            lags.update({c: "" for c in exog_cols if is_ar_col(c)})
+        if sum(is_spf_col(c) for c in exog_cols) == 1:
+            lags.update({c: "" for c in exog_cols if is_spf_col(c)})
+    return lags
+
+
+def _regime_symbol(base_name: str, regime: str | None, exog_cols: list[str] | None = None) -> str:
+    """LaTeX symbol with the lag and, for a switching parameter, the regime as subscripts."""
+    symbol = _SYMBOLS[base_name][0]
+    lag = _lag_subscripts(exog_cols).get(base_name, "")
+    parts = [p for p in (lag, regime) if p]
+    if not parts:
+        return symbol
+    sub = ",".join(parts)
+    return f"{symbol}_{sub}" if len(sub) == 1 else f"{symbol}_{{{sub}}}"
+
+
+def _parameter_label(base_name: str, switches: bool = False,
+                     exog_cols: list[str] | None = None) -> str:
+    """Symbol of a parameter; a switching parameter carries the regime subscript s."""
+    if base_name not in _SYMBOLS:
         return f"`{base_name}`"
-    return f"${symbols[base_name]}" + ("(s)$" if switches else "$")
+    return "$" + _regime_symbol(base_name, "s" if switches else None, exog_cols) + "$"
 
 
 def _inflation_term(col: str) -> str:
@@ -1007,35 +1258,30 @@ def _inflation_term(col: str) -> str:
     return terms.get(col, col)
 
 
-def _coefficient_symbol(col: str, switches: bool) -> str:
-    """Coefficient in the equation for pi_{t+1}: a switching one depends on S_{t+1}."""
-    base = {
-        "const": "\\alpha",
-        "Inflation_lag_1": "\\rho_1",
-        "Inflation_lag_2": "\\rho_2",
-        "SPF": "\\phi_1",
-        "SPF_lag_1": "\\phi_2",
-    }.get(col, col)
-    return f"{base}(S_{{t+1}})" if switches else base
-
-
 def _mean_equation_markdown(best_row: pd.Series) -> str:
-    sigma = "\\sigma(S_{t+1})" if best_row["switching_distribution"] == "Y" else "\\sigma"
-    if best_row["mean_process"] == "Constant":
-        return "$$\n\\pi_{t+1} = SPF_t + " + sigma + "\\,z_{t+1}.\n$$"
-    if best_row["mean_process"] == "Zero":
-        return "$$\n\\pi_{t+1} = " + sigma + "\\,z_{t+1}.\n$$"
-
+    """Equation in the form of the teaching notes: coefficients with the subscript s take
+    their regime-s values when S_{t+1}=s; the regime never multiplies a coefficient."""
+    sigma_switches = best_row["switching_distribution"] == "Y"
+    sigma = "\\sigma_s" if sigma_switches else "\\sigma"
     exog_cols = [c for c in str(best_row["exog_cols"]).split(",") if c]
-    terms = [_coefficient_symbol("const", best_row["intercept_switches_by_regime"] == "Y")]
-    for col in exog_cols:
-        switches = (best_row["switching_ar"] == "Y" and is_ar_col(col)) or (
-            best_row["switching_spf"] == "Y" and is_spf_col(col)
-        )
-        terms.append(f"{_coefficient_symbol(col, switches)}\\,{_inflation_term(col)}")
-
-    rhs = " + ".join(terms)
-    return "$$\n\\pi_{t+1} = " + rhs + " + " + sigma + "\\,z_{t+1}.\n$$"
+    if best_row["mean_process"] == "Constant":
+        terms, mean_switches = ["SPF_t"], False
+    elif best_row["mean_process"] == "Zero":
+        terms, mean_switches = [], False
+    else:
+        intercept_switches = best_row["intercept_switches_by_regime"] == "Y"
+        terms = [_regime_symbol("const", "s" if intercept_switches else None, exog_cols)]
+        mean_switches = intercept_switches
+        for col in exog_cols:
+            switches = (best_row["switching_ar"] == "Y" and is_ar_col(col)) or (
+                best_row["switching_spf"] == "Y" and is_spf_col(col)
+            )
+            mean_switches = mean_switches or switches
+            symbol = _regime_symbol(col, "s" if switches else None, exog_cols)
+            terms.append(f"{symbol}\\,{_inflation_term(col)}")
+    rhs = " + ".join(terms + [sigma + "\\,z_{t+1}"])
+    condition = "\\qquad\\text{if } S_{t+1}=s" if (sigma_switches or mean_switches) else ""
+    return "$$\n\\pi_{t+1} = " + rhs + condition + ".\n$$"
 
 
 def _parallel_mean_parameter_table(best_row: pd.Series, best_params: pd.DataFrame) -> pd.DataFrame:
@@ -1049,17 +1295,19 @@ def _parallel_mean_parameter_table(best_row: pd.Series, best_params: pd.DataFram
     entries: list[tuple[str, str, bool]] = []
     if has_intercept:
         intercept_switches = best_row["intercept_switches_by_regime"] == "Y"
-        entries.append(("const", _parameter_label("const", intercept_switches), intercept_switches))
+        entries.append(("const", _parameter_label("const", intercept_switches, exog_cols),
+                        intercept_switches))
     for col in exog_cols:
         switches = (best_row["switching_ar"] == "Y" and is_ar_col(col)) or (
             best_row["switching_spf"] == "Y" and is_spf_col(col)
         )
-        entries.append((col, _parameter_label(col, switches), switches))
+        entries.append((col, _parameter_label(col, switches, exog_cols), switches))
 
+    # Regimes are numbered from 1 in the report (internal index r is regime r+1).
     for base_name, label, switches in entries:
         row: dict[str, Any] = {"Parameter": label, "Switching": format_bool(switches)}
         for r in range(k_regimes):
-            row[f"$s={r}$"] = _fmt4(_value_by_regime(estimates, base_name, r))
+            row[f"$s={r + 1}$"] = _fmt4(_value_by_regime(estimates, base_name, r))
         rows.append(row)
 
     return pd.DataFrame(rows)
@@ -1085,7 +1333,7 @@ def _parallel_distribution_parameter_table(
             value = _value_by_regime(estimates, base_name, r)
             if base_name == "sigma2":
                 value = np.sqrt(value)
-            row[f"$s={r}$"] = _fmt4(value)
+            row[f"$s={r + 1}$"] = _fmt4(value)
         rows.append(row)
 
     return pd.DataFrame(rows)
@@ -1097,11 +1345,14 @@ def _transition_matrix_table(result: Any) -> pd.DataFrame:
     # in a row-stochastic "from -> to" layout.
     from_to = mat.T
     k = from_to.shape[0]
-    cols = ["$S_t$ \\ $S_{t+1}$"] + [f"${j}$" for j in range(k)] + ["Row Sum"]
+    summary = rd.transition_summary(result)
+    cols = (["$S_t$ \\ $S_{t+1}$"] + [f"${j + 1}$" for j in range(k)]
+            + ["Row Sum", "$\\bar P_i$", "Expected duration"])
     rows: list[list[Any]] = []
     for i in range(k):
         probs = from_to[i].tolist()
-        rows.append([f"${i}$", *[_fmt4(v) for v in probs], _fmt4(np.sum(from_to[i]))])
+        rows.append([f"${i + 1}$", *[_fmt4(v) for v in probs], _fmt4(np.sum(from_to[i])),
+                     _fmt4(summary["stationary"].iloc[i]), _fmt4(summary["duration"].iloc[i])])
     return pd.DataFrame(rows, columns=cols)
 
 
@@ -1120,20 +1371,6 @@ def _switching_parts(best_row: pd.Series) -> tuple[str, str]:
     switching = [label for label, flag in blocks if flag == "Y"]
     fixed = [label for label, flag in blocks if flag != "Y"]
     return ", ".join(switching) if switching else "None", ", ".join(fixed) if fixed else "None"
-
-
-def _switching_block_table(best_row: pd.Series) -> pd.DataFrame:
-    rows: list[dict[str, str]] = []
-    if best_row["has_intercept"] == "Y" or "Inflation_lag" in str(best_row["exog_cols"]):
-        rows.append({"Block": "AR block, including $\\alpha$", "Switching": best_row["switching_ar"]})
-    if any(is_spf_col(c) for c in str(best_row["exog_cols"]).split(",") if c):
-        rows.append({"Block": "SPF block", "Switching": best_row["switching_spf"]})
-    # σ and ν shown as a joint distribution block; ν is held common across regimes.
-    if best_row["error_distribution"] == "Student t":
-        rows.append({"Block": "Shock distribution ($\\sigma$, $\\nu$)", "Switching": best_row["switching_distribution"]})
-    else:
-        rows.append({"Block": "Volatility $\\sigma$", "Switching": best_row["switching_distribution"]})
-    return pd.DataFrame(rows)
 
 
 def _smoothed_regime_path(df: pd.DataFrame, result: Any) -> pd.Series:
@@ -1164,6 +1401,7 @@ def _regime_sample_mean_table(df: pd.DataFrame, result: Any, out_dir: Path) -> p
         "regime": "Regime", "n_observations": "Assigned dates", "mean_inflation": "Sample mean of $\\pi$",
     })
     table["Sample mean of $\\pi$"] = table["Sample mean of $\\pi$"].map(_fmt4)
+    table["Regime"] = table["Regime"] + 1  # the CSV keeps the internal 0-based index
     return table
 
 
@@ -1173,8 +1411,10 @@ def _save_regime_plot(df: pd.DataFrame, best_row: pd.Series, best_result: Any, o
 
     x_index = inflation.index.to_timestamp(how="end") if isinstance(inflation.index, pd.PeriodIndex) else inflation.index
 
-    fig, ax = plt.subplots(figsize=(12, 5))
-    ax.plot(x_index, inflation.values, color="black", linewidth=1.6, label="Inflation", zorder=3)
+    fig, (ax, ax_prob) = plt.subplots(
+        2, 1, figsize=(12, 7), sharex=True, layout="constrained",
+        gridspec_kw={"height_ratios": [3, 2]})
+    ax.plot(x_index, inflation.values, color="#191919", linewidth=1.4, label="Inflation", zorder=3)
 
     k = int(best_row["k_regimes"])
     unique_regimes = sorted(int(v) for v in pd.unique(regime_path.values))
@@ -1202,19 +1442,34 @@ def _save_regime_plot(df: pd.DataFrame, best_row: pd.Series, best_result: Any, o
                 color=REGIME_COLORS[regime % len(REGIME_COLORS)],
                 alpha=0.22,
                 linewidth=0,
-                label=(f"Regime {regime}" if j == 0 else None),
+                label=(f"Regime {regime + 1}" if j == 0 else None),
                 zorder=1,
             )
 
-    ax.set_title(
-        f"Inflation with Smoothed Regime Shading: {best_row['model_label']}",
-        fontsize=11,
+    ax.set_ylabel("Inflation (percent per period)")
+    ax.grid(alpha=0.2, axis="y")
+    # The legend sits above the panel so it covers no data.
+    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.02), frameon=False, fontsize=12,
+              ncol=k + 1, borderaxespad=0)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+
+    # Smoothed probabilities P^j_{t+1|T}, stacked: sharp classification shows bands near 0 and 1.
+    probs = np.asarray(best_result.smoothed_marginal_probabilities, dtype=float)
+    ax_prob.stackplot(
+        x_index, probs.T,
+        colors=[REGIME_COLORS[j % len(REGIME_COLORS)] for j in range(k)],
+        labels=[f"Regime {j + 1}" for j in range(k)],
+        edgecolor="white", linewidth=0.3, alpha=0.85,
     )
-    ax.set_xlabel("Date")
-    ax.set_ylabel("Inflation")
-    ax.grid(alpha=0.2, linestyle="--")
-    ax.legend(loc="upper right", frameon=True, fontsize=9)
-    fig.tight_layout()
+    ax_prob.set_ylim(0, 1)
+    ax_prob.set_yticks([0, 0.5, 1])
+    ax_prob.set_ylabel("Smoothed probability")
+    ax_prob.set_xlabel("Date")
+    for side in ("top", "right"):
+        ax_prob.spines[side].set_visible(False)
+    ax_prob.margins(x=0)
+    ax.margins(x=0)
 
     plot_name = "best_model_regime_classification.png"
     plot_path = out_dir / plot_name
@@ -1247,12 +1502,48 @@ def _variance_quantile_table(result: Any) -> pd.DataFrame:
     return pd.DataFrame([{"Series": "$v_{t+1}$", "5%": _fmt4(q05), "Median": _fmt4(q50), "95%": _fmt4(q95)}])
 
 
+def _nested_comparison_table(best_row: pd.Series, results_df: pd.DataFrame) -> pd.DataFrame:
+    """The selected model and every reported specification it nests, by log likelihood."""
+    reported = reported_estimates(results_df)
+    nested = [r for _, r in reported.iterrows() if rd.nests(best_row, r)]
+    rows = []
+    for r in [best_row] + sorted(nested, key=lambda r: -float(r["llf"])):
+        selected = r["model_label"] == best_row["model_label"]
+        rows.append({
+            "Specification": mean_display(r["mean_process"]) + (" (selected)" if selected else ""),
+            "K": int(r["k_regimes"]),
+            "Sw.AR": r["switching_ar"],
+            "Sw.SPF": r["switching_spf"],
+            "Parameters": rd.parameter_count(r),
+            "LogLik": _fmt4(r["llf"]),
+            "Difference": "--" if selected else _fmt4(float(best_row["llf"]) - float(r["llf"])),
+            "AIC": _fmt4(r["aic"]),
+            "BIC": _fmt4(r["bic"]),
+        })
+    return pd.DataFrame(rows)
+
+
+def _search_sentence(best_row: pd.Series, diagnostics: pd.DataFrame | None) -> str:
+    if diagnostics is None or diagnostics.empty:
+        return ""
+    d = diagnostics.set_index("model_label")
+    if best_row["model_label"] not in d.index or pd.isna(d.loc[best_row["model_label"], "search_hits"]):
+        return ""
+    hits = int(d.loc[best_row["model_label"], "search_hits"])
+    valid = int(d.loc[best_row["model_label"], "valid_starts"])
+    n = int(best_row["fit_attempts"])
+    return (f"Search: {hits:,} of the {n:,} starts ({valid:,} with an admissible optimum) reached "
+            f"this optimum, within $10^{{-3}}$ of its log likelihood.")
+
+
 def build_best_model_markdown(
     best_row: pd.Series,
     best_params: pd.DataFrame,
     best_result: Any,
     df: pd.DataFrame,
     out_dir: Path,
+    results_df: pd.DataFrame | None = None,
+    diagnostics: pd.DataFrame | None = None,
 ) -> str:
     mean_params = best_params[best_params["parameter_type"] == "mean_process"]
     dist_params = best_params[best_params["parameter_type"] == "distribution"]
@@ -1266,7 +1557,7 @@ def build_best_model_markdown(
     summary_table = pd.DataFrame(
         [
             {
-                "Mean process": best_row["mean_process"],
+                "Mean process": mean_display(best_row["mean_process"]),
                 "Regime-switching parts": switching_parts,
                 "Non-switching parts": fixed_parts,
                 "LogLik": _fmt4(best_row["llf"]),
@@ -1275,7 +1566,25 @@ def build_best_model_markdown(
             }
         ]
     )
-    switching_table = _switching_block_table(best_row)
+    search_sentence = _search_sentence(best_row, diagnostics)
+    nested_section: list[str] = []
+    if results_df is not None:
+        nested_table = _nested_comparison_table(best_row, results_df)
+        if len(nested_table) > 1:
+            nested_section = [
+                "## Comparison with Nested Specifications",
+                "Each row below the selected model is a reported specification that restricts it: "
+                "fewer regimes, fewer switching coefficients, or fewer mean regressors (the SPF "
+                "forecast mean is the ARX mean with a zero intercept and AR coefficients and a unit "
+                "SPF loading). Difference is the log likelihood of the selected model minus that of "
+                "the row, and Parameters is the number of estimated parameters. At a global maximum "
+                "the difference cannot be negative. When the restriction removes a regime, the "
+                "parameters of that regime are not identified under the restriction, so twice the "
+                "difference does not have the usual chi-square distribution.",
+                "",
+                _markdown_table(nested_table),
+                "",
+            ]
 
     if best_row["error_distribution"] == "Normal":
         moment_section = build_moment_section(
@@ -1295,26 +1604,27 @@ def build_best_model_markdown(
         "",
         "Final-solution stability: " + str(best_row.get("stability_status", "not_checked")) + ".",
         "",
+        *([search_sentence, ""] if search_sentence else []),
         f"Effective sample: {best_row['sample_start']}–{best_row['sample_end']} "
         f"({int(best_row['nobs'])} observations).",
         "",
         "## Model Summary",
         _markdown_table(summary_table),
         "",
-        moment_section,
-        "",
-        "## Switching Blocks",
-        _markdown_table(switching_table),
-        "",
+        *nested_section,
         "## Mean Process",
         _mean_equation_markdown(best_row),
         "",
         "Here $S_{t+1}\\in\\{"
-        + ",".join(str(s) for s in range(int(best_row["k_regimes"])))
-        + "\\}$ is the regime in effect when $\\pi_{t+1}$ is realized, so a "
-        "coefficient written as a function of $S_{t+1}$ switches with it; "
-        "$z_{t+1}$ is the standardized innovation with the distribution reported below. "
-        "The tables give the value of each parameter in regime $s$.",
+        + ",".join(str(s + 1) for s in range(int(best_row["k_regimes"])))
+        + "\\}$ is the regime in effect when $\\pi_{t+1}$ is realized. A coefficient with "
+        "the subscript $s$ takes its regime-$s$ value when $S_{t+1}=s$ (the regime enters "
+        "only as a subscript, so $\\alpha_s$ is the intercept in regime $s$); a coefficient "
+        "without it is common to all regimes. "
+        + ("$z_{t+1}$ is a standard normal shock, the residual in regime $s$ divided by $\\sigma_s$. "
+           if best_row["error_distribution"] == "Normal" else
+           "$z_{t+1}$ is the standardized shock with the distribution reported below. ")
+        + "The tables give the value of each parameter in regime $s$.",
         "",
         "## Mean Parameter Values",
         _markdown_table(mean_regime_table),
@@ -1322,29 +1632,35 @@ def build_best_model_markdown(
         "## Distribution Parameters",
         _markdown_table(dist_regime_table),
         "",
+        "## Transition Probability Matrix",
+        "Entry $(i,j)$ is $p_{ij}=\\Pr(S_{t+1}=j\\mid S_t=i)$. The transition probabilities "
+        "are constant: they do not depend on inflation, the SPF forecast, or any other "
+        "observed variable. $\\bar P_i$ is the unconditional probability of regime $i$, "
+        "which starts the filter, and the expected duration of regime $i$ is $1/(1-p_{ii})$ "
+        "periods.",
+        "",
+        _markdown_table(transition_matrix),
+        "",
+        moment_section,
+        "",
+        jump_section,
+        "",
         "## Sample Mean Inflation by Regime",
         _markdown_table(regime_sample_means),
         "",
         "**Note.** Each observation $\\pi_{t+1}$ is assigned to the regime "
-        "$\\arg\\max_jP_{t+1\\mid T}(j)$, using the same smoothed classification as the plot. "
+        "$\\arg\\max_sP^s_{t+1\\mid T}$, using the same smoothed classification as the plot. "
         "The table reports the simple, unweighted average of observed inflation over the dates "
         "assigned to each regime, in percent per quarter or month, without annualization. "
-        "These sample means illustrate average inflation within each classified regime; "
-        "they are not model-implied unconditional means.",
+        "These are descriptive averages, not model-implied means.",
         "",
-        "## Transition Probability Matrix",
-        "Entry $(i,j)$ is $p_{ij}=\\Pr(S_{t+1}=j\\mid S_t=i)$.",
+        "## Smoothed Regime Probabilities",
+        "In the upper panel, shading selects the largest smoothed probability "
+        "$P^s_{t+1\\mid T}=\\Pr(S_{t+1}=s\\mid\\mathcal{F}_T)$ "
+        "and displays it at the date of $\\pi_{t+1}$. The lower panel stacks the smoothed "
+        "probabilities of the regimes. Both use the full sample.",
         "",
-        _markdown_table(transition_matrix),
-        "",
-        jump_section,
-        "",
-        "## Regime Classification Plot",
-        "Shading selects the largest smoothed probability "
-        "$P_{t+1\\mid T}(j)=\\Pr(S_{t+1}=j\\mid I_T)$ "
-        "and displays it at the date of $\\pi_{t+1}$. It uses the full sample.",
-        "",
-        f"![Inflation with Smoothed Regime Classifications]({plot_name})",
+        f"![Inflation with smoothed regime probabilities]({plot_name})",
     ]
     if best_row.get("search_methodology", "legacy_cutoffs") == "legacy_cutoffs":
         lines[2:2] = [
@@ -1601,15 +1917,18 @@ def rebuild_reports_from_csv(
     best_result = _reconstruct_result_from_saved_params(df, best_aic, best_params)
     results_df.to_csv(results_csv, index=False)
     params_df.to_csv(params_csv, index=False)
+    attempts_path = out_dir / "regime_switching_attempts.csv.gz"
+    attempts_df = pd.read_csv(attempts_path) if attempts_path.exists() else None
+    diagnostics = compute_diagnostics(df, results_df, params_df, attempts_df)
+    diagnostics.to_csv(out_dir / "regime_switching_diagnostics.csv", index=False)
 
     md_path.write_text(
-        style_monthly_report(build_results_markdown(results_df), data_path),
+        results_page_markdown(results_df, diagnostics, params_df, df, data_path),
         encoding="utf-8",
     )
     best_md_path.write_text(
-        style_monthly_report(
-            build_best_model_markdown(best_aic, best_params, best_result, df, out_dir), data_path
-        ),
+        build_best_model_markdown(best_aic, best_params, best_result, df, out_dir,
+                                  results_df, diagnostics),
         encoding="utf-8",
     )
 
@@ -1660,14 +1979,12 @@ def write_outputs(
             out_dir / "regime_switching_nonconverged.csv", index=False,
         )
         (out_dir / "regime_switching_results.md").write_text(
-            style_monthly_report(build_results_markdown(results_df), data_path), encoding="utf-8",
+            build_results_markdown(results_df), encoding="utf-8",
         )
         (out_dir / "regime_switching_best_model.md").write_text(
-            style_monthly_report(
-                TYPST_PREAMBLE + "\n\n# Best Regime-Switching Model\n\n"
-                "No Normal-distribution estimate passed all checks and final-solution "
-                "stability verification. See the diagnostic CSVs.\n", data_path,
-            ), encoding="utf-8",
+            TYPST_PREAMBLE + "\n\n# Best Regime-Switching Model\n\n"
+            "No Normal-distribution estimate passed all checks and final-solution "
+            "stability verification. See the diagnostic CSVs.\n", encoding="utf-8",
         )
         print(f"No verified Normal estimate; diagnostic outputs saved in {out_dir}.")
         return
@@ -1701,15 +2018,16 @@ def write_outputs(
     skipped_df.to_csv(skipped_csv, index=False)
     results_df[~results_df["converged"]].to_csv(nonconv_csv, index=False)
     failed_checks_df.to_csv(failed_checks_csv, index=False)
+    diagnostics = compute_diagnostics(df, results_df, params_df, attempts_df)
+    diagnostics.to_csv(out_dir / "regime_switching_diagnostics.csv", index=False)
 
     md_path.write_text(
-        style_monthly_report(build_results_markdown(results_df), data_path),
+        results_page_markdown(results_df, diagnostics, params_df, df, data_path),
         encoding="utf-8",
     )
     best_md_path.write_text(
-        style_monthly_report(
-            build_best_model_markdown(best_aic, best_params, best_result, df, out_dir), data_path
-        ),
+        build_best_model_markdown(best_aic, best_params, best_result, df, out_dir,
+                                  results_df, diagnostics),
         encoding="utf-8",
     )
 

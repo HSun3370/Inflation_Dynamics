@@ -6,7 +6,7 @@ PROJECT_ROOT=$(cd "${SCRIPT_DIR}/../.." && pwd)
 source "${SCRIPT_DIR}/../cbs_grid.sh"
 FREQUENCY="${FREQUENCY:-quarterly}"
 RESULTS_DIR=$(bege_results_dir "${SCRIPT_DIR}" "${FREQUENCY}")
-OUTPUT_DIR="${OUTPUT_DIR:-${SCRATCH_ROOT}/BEGE_GARCH/$(basename "${SCRIPT_DIR}")/output_${FREQUENCY}_$(bege_data_vintage "${PROJECT_ROOT}")}"
+OUTPUT_DIR="${OUTPUT_DIR:-${SCRATCH_ROOT}/BEGE_GARCH/$(basename "${SCRIPT_DIR}")/output_${FREQUENCY}_$(bege_data_vintage "${PROJECT_ROOT}")$(bege_density_tag)}"
 ACTION_NAME="ID_GARCH_RandomSearch"
 PY_SCRIPT="${SCRIPT_DIR}/ID_GJR1.py"
 COLLECT_SCRIPT="${SCRIPT_DIR}/collect_id_results.py"
@@ -31,6 +31,7 @@ Usage:
 
 Environment overrides:
   FREQUENCY=${FREQUENCY}  # quarterly or monthly; results go to ${RESULTS_DIR}
+  BEGE_DENSITY=${BEGE_DENSITY}  # exact (default; committed results) or stabilized (results_stabilized folders)
   START_ID=${START_ID} END_ID=${END_ID}
   N_DRAWS=${N_DRAWS} N_STARTS=${N_STARTS} MAXITER=${MAXITER} TOL=${TOL}
   SUBMIT_COLLECTOR=${SUBMIT_COLLECTOR}

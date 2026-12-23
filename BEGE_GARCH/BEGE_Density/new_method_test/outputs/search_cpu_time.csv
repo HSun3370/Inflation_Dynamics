@@ -1,0 +1,41 @@
+specification,folder,frequency,density,files,jobs,jobs_accounted,failed_or_nonzero_exit,cpu_hours,wall_hours_max,slots
+Constant BEGE,Constant_BEGE,quarterly,stabilized,20,20,20,0,23.1866,1.3253,2
+Constant BEGE,Constant_BEGE,quarterly,exact,10,10,10,0,40.6934,1.1486,4
+Constant BEGE,Constant_BEGE,monthly,stabilized,20,20,20,0,110.3106,5.7400,2
+Constant BEGE,Constant_BEGE,monthly,exact,10,10,10,0,149.7876,3.0653,8
+Symmetric BEGE,Symmetric_BEGE,quarterly,stabilized,20,20,20,0,163.0171,4.2253,4
+Symmetric BEGE,Symmetric_BEGE,quarterly,exact,10,10,10,0,33.6418,0.9600,4
+Symmetric BEGE,Symmetric_BEGE,monthly,stabilized,20,20,20,0,654.4050,23.6650,4
+Symmetric BEGE,Symmetric_BEGE,monthly,exact,10,10,10,0,85.9580,1.3967,8
+BadGood BEGE,BadGood_BEGE,quarterly,stabilized,20,20,20,0,159.4996,5.0953,4
+BadGood BEGE,BadGood_BEGE,quarterly,exact,10,10,10,0,53.3388,2.1672,4
+BadGood BEGE,BadGood_BEGE,monthly,stabilized,20,20,20,0,403.2297,12.6450,4
+BadGood BEGE,BadGood_BEGE,monthly,exact,10,10,10,0,91.6892,1.6956,8
+Inflation-Deflation BEGE,InflationDeflation_BEGE,quarterly,stabilized,20,20,20,0,190.7950,6.3928,4
+Inflation-Deflation BEGE,InflationDeflation_BEGE,quarterly,exact,10,10,10,0,112.4093,4.8839,4
+Inflation-Deflation BEGE,InflationDeflation_BEGE,monthly,stabilized,20,20,20,0,571.6751,26.5319,4
+Inflation-Deflation BEGE,InflationDeflation_BEGE,monthly,exact,10,10,10,0,473.1818,10.6253,8
+Full BEGE,Full_BEGE,quarterly,stabilized,20,20,20,0,189.9403,5.9525,4
+Full BEGE,Full_BEGE,quarterly,exact,10,10,10,0,50.3888,1.4450,4
+Full BEGE,Full_BEGE,monthly,stabilized,20,20,20,0,572.8725,19.8083,4
+Full BEGE,Full_BEGE,monthly,exact,10,10,10,0,129.8017,2.0217,8
+Constant-p BEGE,ConstantP_BEGE,quarterly,stabilized,20,20,20,0,69.3778,3.5781,4
+Constant-p BEGE,ConstantP_BEGE,quarterly,exact,10,10,10,0,48.0971,1.4333,4
+Constant-p BEGE,ConstantP_BEGE,monthly,stabilized,20,20,20,0,259.8820,10.8953,4
+Constant-p BEGE,ConstantP_BEGE,monthly,exact,10,10,10,0,74.6338,1.1953,8
+Constant-n BEGE,ConstantN_BEGE,quarterly,stabilized,20,20,20,0,133.5397,4.1319,4
+Constant-n BEGE,ConstantN_BEGE,quarterly,exact,10,10,10,0,25.6856,0.7678,4
+Constant-n BEGE,ConstantN_BEGE,monthly,stabilized,20,20,20,0,300.7578,10.2056,4
+Constant-n BEGE,ConstantN_BEGE,monthly,exact,10,10,10,0,64.4441,1.3603,8
+BEGE-EGARCH,BEGE_EGARCH,quarterly,stabilized,20,20,20,0,59.5632,1.8744,4
+BEGE-EGARCH,BEGE_EGARCH,quarterly,exact,10,10,10,0,68.5195,2.2264,4
+BEGE-EGARCH,BEGE_EGARCH,monthly,stabilized,20,20,20,0,92.1784,3.2900,4
+BEGE-EGARCH,BEGE_EGARCH,monthly,exact,10,10,10,0,161.5337,2.9114,8
+Symmetric-p BEGE,SymmetricP_BEGE,quarterly,stabilized,10,10,10,0,176.9881,6.6056,25
+Symmetric-p BEGE,SymmetricP_BEGE,quarterly,exact,10,10,10,0,56.9980,1.9817,4
+Symmetric-p BEGE,SymmetricP_BEGE,monthly,stabilized,10,10,10,0,483.6119,20.1839,25
+Symmetric-p BEGE,SymmetricP_BEGE,monthly,exact,10,10,10,0,97.1444,1.5647,8
+Positive-only-p BEGE,PositiveOnlyP_BEGE,quarterly,stabilized,10,10,10,0,198.0064,6.8589,25
+Positive-only-p BEGE,PositiveOnlyP_BEGE,quarterly,exact,10,10,10,0,71.4177,2.0450,4
+Positive-only-p BEGE,PositiveOnlyP_BEGE,monthly,stabilized,10,10,10,0,613.2928,21.5239,25
+Positive-only-p BEGE,PositiveOnlyP_BEGE,monthly,exact,10,10,10,0,96.2265,1.5983,8

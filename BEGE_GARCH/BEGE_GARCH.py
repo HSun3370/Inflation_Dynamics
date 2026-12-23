@@ -542,6 +542,31 @@ def bege_implied_variance(pseries, nseries, sigma_p, sigma_n):
     return float(sigma_p) * float(sigma_p) * pseries + float(sigma_n) * float(sigma_n) * nseries
 
 
+# Variance band (user decisions 2026-12-21). The implied conditional variance
+# sigma_p^2 p_t + sigma_n^2 n_t must lie within [1e-5, 1e5] times the sample
+# variance of the model's residuals u_t at every date. It is an admissibility
+# check in every BEGE collector, and every BEGE estimator imposes it as a penalty
+# in the optimizer (enforce_variance_band=True, the default; at a trial point the
+# band uses that point's residuals). It is unrelated to the EWMA bound below,
+# which stays off.
+BEGE_VARIANCE_BAND = (1e-5, 1e5)
+
+
+def bege_variance_band(resids):
+    """Lower and upper limits of the variance band for residuals ``resids``."""
+    v = float(np.var(np.asarray(resids, dtype=float)))
+    return BEGE_VARIANCE_BAND[0] * v, BEGE_VARIANCE_BAND[1] * v
+
+
+def bege_variance_band_ok(resids, pseries, nseries, sigma_p, sigma_n):
+    """True when the implied conditional variance stays inside the band at every date."""
+    lower, upper = bege_variance_band(resids)
+    if not (np.isfinite(lower) and np.isfinite(upper) and lower > 0.0):
+        return False
+    cond_var = bege_implied_variance(pseries, nseries, sigma_p, sigma_n)
+    return bool(np.all(np.isfinite(cond_var)) and np.all(cond_var >= lower) and np.all(cond_var <= upper))
+
+
 def bege_variance_bounds(
     resids,
     lam=BEGE_VARIANCE_EWMA_LAMBDA,
@@ -910,7 +935,8 @@ def BEGE_Constant_DE(Y, X=None, mean_type='constant',
 def BEGE_Constant_MLE(Y, X=None, mean_type='ARX(2,2)',
                       n_starts=20, maxiter=1500, tol=1e-8, random_state=None,
                       compute_se=False, density_hyperu_method='scipy_approx',
-                      enforce_variance_bounds=False, start_n_jobs=None):
+                      enforce_variance_bounds=False,
+                      enforce_variance_band=True, start_n_jobs=None):
     """
     BEGE GARCH MLE with random initialization.
     Mean params drawn from manually set ranges (last estimation results).
@@ -979,6 +1005,8 @@ def BEGE_Constant_MLE(Y, X=None, mean_type='ARX(2,2)',
         nseries = np.full_like(resid, float(n), dtype=float)
         if enforce_variance_bounds and not bege_variance_bounds_ok(resid, pseries, nseries, tp, tn):
             return float(big_penalty)
+        if enforce_variance_band and not bege_variance_band_ok(resid, pseries, nseries, tp, tn):
+            return float(big_penalty)
         val = -float(np.sum(loglikedgam_constant(
             resid, p, n, tp, tn, hyperu_method=density_hyperu_method,
         )))
@@ -991,6 +1019,8 @@ def BEGE_Constant_MLE(Y, X=None, mean_type='ARX(2,2)',
         pseries = np.full_like(resid, float(p), dtype=float)
         nseries = np.full_like(resid, float(n), dtype=float)
         if enforce_variance_bounds and not bege_variance_bounds_ok(resid, pseries, nseries, tp, tn):
+            return np.full(N, float(big_vec_penalty), dtype=float)
+        if enforce_variance_band and not bege_variance_band_ok(resid, pseries, nseries, tp, tn):
             return np.full(N, float(big_vec_penalty), dtype=float)
         return -loglikedgam_constant(
             resid, p, n, tp, tn, hyperu_method=density_hyperu_method,
@@ -1088,7 +1118,8 @@ def BEGE_Constant_MLE(Y, X=None, mean_type='ARX(2,2)',
 def BEGE_Symmetric_MLE(Y, X=None, mean_type='ARX(2,2)',
                        n_starts=20, maxiter=500, tol=1e-8, random_state=None,
                        compute_se=False, density_hyperu_method='scipy_approx',
-                       enforce_variance_bounds=False, start_n_jobs=None):
+                       enforce_variance_bounds=False,
+                       enforce_variance_band=True, start_n_jobs=None):
     """
     Symmetric-volatility BEGE MLE (multi-start, no explicit constraints).
     - One shared GJR shape process s_t for BOTH p_t and n_t (symmetry).
@@ -1182,6 +1213,7 @@ def BEGE_Symmetric_MLE(Y, X=None, mean_type='ARX(2,2)',
         if (
             not np.all(np.isfinite(sseries))
             or (enforce_variance_bounds and not bege_variance_bounds_ok(resid, sseries, sseries, sigma, sigma))
+            or (enforce_variance_band and not bege_variance_band_ok(resid, sseries, sseries, sigma, sigma))
         ):
             return float(big_penalty)
         # symmetric: p_t = n_t = s_t, tp = tn = sigma
@@ -1204,6 +1236,7 @@ def BEGE_Symmetric_MLE(Y, X=None, mean_type='ARX(2,2)',
         if (
             not np.all(np.isfinite(sseries))
             or (enforce_variance_bounds and not bege_variance_bounds_ok(resid, sseries, sseries, sigma, sigma))
+            or (enforce_variance_band and not bege_variance_band_ok(resid, sseries, sseries, sigma, sigma))
         ):
             return np.full(N, float(big_vec_penalty), dtype=float)
         return -BEGE_log_density(
@@ -1315,6 +1348,7 @@ def BEGE_AsymSharedGJR_MLE(
     compute_se=False,
     density_hyperu_method='scipy_approx',
     enforce_variance_bounds=False,
+    enforce_variance_band=True,
     start_n_jobs=None,
 ):
     """
@@ -1434,6 +1468,8 @@ def BEGE_AsymSharedGJR_MLE(
             return float(big_penalty)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
             return float(big_penalty)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
+            return float(big_penalty)
 
         ll = BEGE_log_density(
             res, pseries, nseries, float(sigp), float(sign),
@@ -1462,6 +1498,8 @@ def BEGE_AsymSharedGJR_MLE(
             not np.all(np.isfinite(nseries))):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
+            return np.full(N_obs, float(big_vec_penalty), dtype=float)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
 
         v = -BEGE_log_density(
@@ -1754,6 +1792,7 @@ def ID_GARCH(
     big_penalty=1e12,
     big_vec_penalty=1e6,
     enforce_variance_bounds=False,
+    enforce_variance_band=True,
     start_n_jobs=None,
 ):
     """
@@ -1873,6 +1912,8 @@ def ID_GARCH(
             return float(big_penalty)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
             return float(big_penalty)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
+            return float(big_penalty)
 
         ll = BEGE_log_density(
             res,
@@ -1898,6 +1939,8 @@ def ID_GARCH(
         if not _series_ok(pseries, nseries):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
+            return np.full(N_obs, float(big_vec_penalty), dtype=float)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
 
         v = -BEGE_log_density(
@@ -2180,6 +2223,7 @@ def BEGE_FullGJR_MLE(
     compute_se=False,
     density_hyperu_method='scipy_approx',
     enforce_variance_bounds=False,
+    enforce_variance_band=True,
     start_n_jobs=None,
     p_restriction=None,
 ):
@@ -2346,6 +2390,8 @@ def BEGE_FullGJR_MLE(
             return float(big_penalty)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
             return float(big_penalty)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
+            return float(big_penalty)
 
         ll = BEGE_log_density(
             res, pseries, nseries, float(sigp), float(sign),
@@ -2373,6 +2419,8 @@ def BEGE_FullGJR_MLE(
         if (not np.all(np.isfinite(pseries))) or (not np.all(np.isfinite(nseries))):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
+            return np.full(N_obs, float(big_vec_penalty), dtype=float)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
 
         v = -BEGE_log_density(
@@ -2716,6 +2764,7 @@ def _BEGE_OneConstantFullGJR_MLE(
     compute_se=False,
     density_hyperu_method='scipy_approx',
     enforce_variance_bounds=False,
+    enforce_variance_band=True,
     start_n_jobs=None,
     constant_shape='p',
 ):
@@ -2874,6 +2923,8 @@ def _BEGE_OneConstantFullGJR_MLE(
             return float(big_penalty)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
             return float(big_penalty)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
+            return float(big_penalty)
 
         ll = BEGE_log_density(
             res,
@@ -2901,6 +2952,8 @@ def _BEGE_OneConstantFullGJR_MLE(
         if np.any(pseries <= 0.0) or np.any(nseries <= 0.0):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
+            return np.full(N_obs, float(big_vec_penalty), dtype=float)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
 
         values = -BEGE_log_density(
@@ -3135,6 +3188,7 @@ def BG_GARCH(
     compute_se=False,
     density_hyperu_method='scipy_approx',
     enforce_variance_bounds=False,
+    enforce_variance_band=True,
     start_n_jobs=None,
     shape_initial_values=None,
 ):
@@ -3282,6 +3336,8 @@ def BG_GARCH(
             return float(big_penalty)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
             return float(big_penalty)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
+            return float(big_penalty)
 
         ll = BEGE_log_density(
             res, pseries, nseries, float(sigp), float(sign),
@@ -3315,6 +3371,8 @@ def BG_GARCH(
         if (not np.all(np.isfinite(pseries))) or (not np.all(np.isfinite(nseries))):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
+            return np.full(N_obs, float(big_vec_penalty), dtype=float)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
 
         v = -BEGE_log_density(
@@ -3955,10 +4013,17 @@ def BEGE_FullEGARCH_MLE(
     compute_se=False,
     density_hyperu_method='scipy_approx',
     enforce_variance_bounds=False,
+    enforce_variance_band=True,
     start_n_jobs=None,
 ):
     """
     BEGE with EGARCH-type shape recursions (separate parameters for p_t and n_t).
+
+    enforce_variance_band (default True) returns the penalty whenever the
+    implied conditional variance leaves the band of bege_variance_band (1e-5
+    to 1e5 times the residual sample variance) at any date (user decision
+    2026-12-21). Without it, the exact-density search drives the log-shape
+    recursion to shapes near exp(50).
 
     With z_{t-1} = u_{t-1}/sigma_{t-1} and
     sigma_t^2 = sigma_p^2 p_t + sigma_n^2 n_t:
@@ -4110,6 +4175,8 @@ def BEGE_FullEGARCH_MLE(
             return float(big_penalty)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
             return float(big_penalty)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
+            return float(big_penalty)
 
         ll = BEGE_log_density(
             res, pseries, nseries, sigp, sign,
@@ -4129,6 +4196,8 @@ def BEGE_FullEGARCH_MLE(
         if (not np.all(np.isfinite(pseries))) or (not np.all(np.isfinite(nseries))):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
         if enforce_variance_bounds and not bege_variance_bounds_ok(res, pseries, nseries, sigp, sign):
+            return np.full(N_obs, float(big_vec_penalty), dtype=float)
+        if enforce_variance_band and not bege_variance_band_ok(res, pseries, nseries, sigp, sign):
             return np.full(N_obs, float(big_vec_penalty), dtype=float)
 
         v = -BEGE_log_density(

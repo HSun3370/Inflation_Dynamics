@@ -1,0 +1,89 @@
+{
+ "fixed_sets": {
+  "counts": {
+   "density.branch.negative": 338,
+   "density.branch.positive": 737,
+   "hyperu.temme.miller_wronskian": 1073,
+   "hyperu.terminal_integral.temme_failure.miller_nonconvergence": 2
+  },
+  "density_points": 1075,
+  "hyperu_points": 1075,
+  "terminal_integral_points": 2,
+  "terminal_integral_fraction": 0.0018604651162790699,
+  "uncovered_points": 0
+ },
+ "consistency": {
+  "counts": {
+   "density.branch.negative": 3303,
+   "density.branch.positive": 4007,
+   "hyperu.asymptotic": 1576,
+   "hyperu.small_series": 101,
+   "hyperu.temme.miller_wronskian": 2710,
+   "hyperu.temme.polynomial": 2920,
+   "hyperu.terminal_integral.temme_failure.miller_nonconvergence": 3
+  },
+  "density_points": 7310,
+  "hyperu_points": 7310,
+  "terminal_integral_points": 3,
+  "terminal_integral_fraction": 0.0004103967168262654,
+  "uncovered_points": 0
+ },
+ "threshold": {
+  "counts": {
+   "density.branch.negative": 5570,
+   "density.branch.positive": 20,
+   "hyperu.asymptotic": 3892,
+   "hyperu.small_series": 1,
+   "hyperu.temme.miller_wronskian": 1697
+  },
+  "density_points": 5590,
+  "hyperu_points": 5590,
+  "terminal_integral_points": 0,
+  "terminal_integral_fraction": 0.0,
+  "uncovered_points": 0
+ },
+ "gigantic_rows": {
+  "counts": {
+   "density.branch.negative": 643,
+   "density.branch.positive": 1077,
+   "hyperu.asymptotic": 1601,
+   "hyperu.temme.miller_wronskian": 119
+  },
+  "density_points": 1720,
+  "hyperu_points": 1720,
+  "terminal_integral_points": 0,
+  "terminal_integral_fraction": 0.0,
+  "uncovered_points": 0
+ },
+ "pointwise": {
+  "counts": {
+   "density.branch.negative": 9,
+   "density.branch.positive": 15,
+   "hyperu.asymptotic": 19,
+   "hyperu.temme.miller_wronskian": 5
+  },
+  "density_points": 24,
+  "hyperu_points": 24,
+  "terminal_integral_points": 0,
+  "terminal_integral_fraction": 0.0,
+  "uncovered_points": 0
+ },
+ "stress": {
+  "counts": {
+   "density.branch.negative": 1525,
+   "density.branch.positive": 1475,
+   "hyperu.asymptotic": 932,
+   "hyperu.small_series": 137,
+   "hyperu.temme.miller_wronskian": 1251,
+   "hyperu.terminal_integral.boundary": 569,
+   "hyperu.terminal_integral.temme_failure.m_series_failure": 62,
+   "hyperu.terminal_integral.temme_failure.miller_nonconvergence": 1,
+   "hyperu.terminal_integral.work_limit": 48
+  },
+  "density_points": 3000,
+  "hyperu_points": 3000,
+  "terminal_integral_points": 680,
+  "terminal_integral_fraction": 0.22666666666666666,
+  "uncovered_points": 0
+ }
+}

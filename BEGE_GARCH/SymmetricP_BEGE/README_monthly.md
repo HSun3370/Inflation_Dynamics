@@ -2,23 +2,19 @@
 #set page(margin: auto)
 ```
 
-```{raw:typst}
-#set text(fill: rgb("#808080"))
-#show text: set text(fill: rgb("#808080"))
-```
-
 # Symmetric-p/full-n BEGE Best Model Summary (Monthly)
 
-Generated: `2026-11-15T19:38:45`
-Total estimations: `2400`
-Converged estimations: `2400`
-Eligible estimations for best-model selection: `2400`
+Generated: `2026-12-21T19:16:48`
+Total estimations: `2800`
+Converged estimations: `2800`
+Eligible estimations for best-model selection: `2800`
 
-This report shows the single likelihood-best admissible estimate among Constant, ARX(1,1), ARX(2,1), ARX(2,2). The CSV files retain the complete research search. Standard errors are computed at the reporting stage and reported in the parameter table.
+This report shows the single likelihood-best admissible estimate among SPF forecast, ARX(1,1), ARX(2,1), ARX(2,2). The CSV files retain the complete research search. Standard errors are computed at the reporting stage and reported in the parameter table.
 
 CSV outputs:
 
 ```{raw:typst}
+- #link("https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/SymmetricP_BEGE/results_monthly/by_mean/zero.csv")[zero cleaned rows]
 - #link("https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/SymmetricP_BEGE/results_monthly/by_mean/constant.csv")[constant cleaned rows]
 - #link("https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/SymmetricP_BEGE/results_monthly/by_mean/ARX_1_0.csv")[ARX(1,0) cleaned rows]
 - #link("https://github.com/HSun3370/Inflation_Dynamics/blob/main/BEGE_GARCH/SymmetricP_BEGE/results_monthly/by_mean/ARX_1_1.csv")[ARX(1,1) cleaned rows]
@@ -33,37 +29,37 @@ Best admissible estimate ranked by corrected log likelihood.
 
 | Mean | Seed | Draw | LogLik | AIC | BIC | N | Sample |
 |---|---:|---:|---:|---:|---:|---:|---|
-| ARX(2,2) | 2 | 26 | 106.0133 | -184.0265 | -120.4723 | 692 | 1969M2--2026M9 |
+| ARX(2,2) | 1 | 38 | 106.0187 | -184.0374 | -120.4832 | 692 | 1969M2--2026M9 |
 
 Empirical path quantiles:
 
 | Series | 5% | Median | 95% |
 |---|---:|---:|---:|
-| $p_t$ | 2.5023 | 2.9244 | 4.9928 |
-| $n_t$ | 0.1274 | 0.5788 | 3.9214 |
-| $\sigma_t^2$ | 0.0253 | 0.0408 | 0.1493 |
-| $\kappa_{3,t}$ | -0.0284 | -0.0004 | 0.0030 |
-| $\kappa_{4,t}$ | 0.0017 | 0.0039 | 0.0197 |
+| $p_t$ | 2.5022 | 2.9209 | 4.9829 |
+| $n_t$ | 0.1270 | 0.5750 | 3.9013 |
+| $\sigma_t^2$ | 0.0253 | 0.0408 | 0.1494 |
+| $\kappa_{3,t}$ | -0.0285 | -0.0004 | 0.0030 |
+| $\kappa_{4,t}$ | 0.0017 | 0.0039 | 0.0196 |
 
 Mean process:
 
 $$
-\pi_{t+1} = 0.0362 + 0.4309\,\pi_t - 0.0521\,\pi_{t-1} + 0.2071\,SPF_t + 0.3805\,SPF_{t-1} + u_{t+1}
+\pi_{t+1} = 0.0362 + 0.4314\,\pi_t - 0.0526\,\pi_{t-1} + 0.2317\,SPF_t + 0.3562\,SPF_{t-1} + u_{t+1}
 $$
 
 BEGE volatility process:
 
 $$
 \begin{aligned}
-u_t &= 0.0924\,\omega_{p,t} - 0.1652\,\omega_{n,t},\\
+u_t &= 0.0925\,\omega_{p,t} - 0.1653\,\omega_{n,t},\\
 \omega_{p,t} &\sim \tilde{\Gamma}(p_t,1),\qquad \omega_{n,t}\sim \tilde{\Gamma}(n_t,1).
 \end{aligned}
 $$
 
 $$
 \begin{aligned}
-p_t &= 0.2784 + 0.8808\,p_{t-1} + \frac{0.0295}{2(0.0924)^2}\,u_{t-1}^2,\\
-n_t &= 0.0107 + 0.6551\,n_{t-1} + \frac{0.4801}{2(0.1652)^2}\,(u_{t-1}^+)^2 + \frac{0.2070}{2(0.1652)^2}\,(u_{t-1}^-)^2
+p_t &= 0.2792 + 0.8805\,p_{t-1} + \frac{0.0295}{2(0.0925)^2}\,u_{t-1}^2,\\
+n_t &= 0.0112 + 0.6508\,n_{t-1} + \frac{0.4849}{2(0.1653)^2}\,(u_{t-1}^+)^2 + \frac{0.2107}{2(0.1653)^2}\,(u_{t-1}^-)^2
 \end{aligned}
 $$
 
@@ -71,17 +67,17 @@ Parameter table:
 
 | Parameter | Estimate | Std. Error |
 |---|---:|---:|
-| $c$ | 0.0362 | 0.0213 |
-| $\rho_1$ | 0.4309 | 0.1622 |
-| $\rho_2$ | -0.0521 | 0.0565 |
-| $\phi_1$ | 0.2071 | 0.1125 |
-| $\phi_2$ | 0.3805 | 0.1695 |
-| $p_0$ | 0.2784 | 0.0400 |
-| $n_0$ | 0.0107 | 0.0208 |
-| $\rho_p$ | 0.8808 | 0.0176 |
-| $\rho_n$ | 0.6551 | 0.1657 |
-| $\phi_p$ | 0.0295 | 0.0164 |
-| $\phi_n^+$ | 0.4801 | 0.2389 |
-| $\phi_n^-$ | 0.2070 | 0.1322 |
-| $\sigma_p$ | 0.0924 | 0.0127 |
-| $\sigma_n$ | 0.1652 | 0.0786 |
+| $c$ | 0.0362 | 0.0169 |
+| $\rho_1$ | 0.4314 | 0.0416 |
+| $\rho_2$ | -0.0526 | 0.0392 |
+| $\phi_1$ | 0.2317 | 0.2672 |
+| $\phi_2$ | 0.3562 | 0.2648 |
+| $p_0$ | 0.2792 | 0.1991 |
+| $n_0$ | 0.0112 | 0.0205 |
+| $\rho_p$ | 0.8805 | 0.0794 |
+| $\rho_n$ | 0.6508 | 0.0813 |
+| $\phi_p$ | 0.0295 | 0.0312 |
+| $\phi_n^+$ | 0.4849 | 0.0852 |
+| $\phi_n^-$ | 0.2107 | 0.1091 |
+| $\sigma_p$ | 0.0925 | 0.0149 |
+| $\sigma_n$ | 0.1653 | 0.0284 |

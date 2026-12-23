@@ -1,7 +1,10 @@
-"""Attach the advisor-response footnotes to the report edition, after editing.
+"""Advisor-response audit: the checklist RevisionResponses/README.md.
 
 The responses live outside generated estimation reports so collection cannot
-erase them. This module changes presentation only, never estimates or data.
+erase them. Since 2026-12-21 (user decision) the PDF prints no response
+footnotes: scripts/build_report.py only regenerates the checklist, and
+add_revision_notes, which inserted the footnotes, is no longer called. This
+module changes presentation only, never estimates or data.
 """
 from pathlib import Path
 import json
@@ -14,10 +17,11 @@ PREAMBLE = '```{raw:typst}\n#set page(margin: auto)\n```\n\n'
 
 def load_notes():
     notes = json.loads(NOTES.read_text())
-    expected = {f'Q{i}' for i in range(1, 12)} | {f'B{i}' for i in range(1, 6)}
+    expected = ({f'Q{i}' for i in range(1, 12)} | {f'B{i}' for i in range(1, 6)}
+                | {f'R{i}' for i in range(1, 6)})
     ids = [note['id'] for note in notes]
     if len(ids) != len(set(ids)) or set(ids) != expected:
-        raise ValueError('Revision responses must cover Q1–Q11 and B1–B5 exactly once')
+        raise ValueError('Revision responses must cover Q1–Q11, B1–B5 and R1–R5 exactly once')
     return notes
 
 
@@ -51,17 +55,14 @@ def add_revision_notes(name, text):
 
 def write_checklist():
     notes = load_notes()
-    audit_only = [n['id'] for n in notes if not n.get('footnote', True)]
-    if audit_only:
-        placement = ('The PDF places each response in a footnote beside its relevant '
-                     'discussion, except ' + ', '.join(audit_only[:-1])
-                     + (', and ' if len(audit_only) > 2 else ' and ' if len(audit_only) == 2 else '')
-                     + audit_only[-1] + ', which are recorded only here. ')
-    else:
-        placement = 'The PDF places each response in a footnote beside its relevant discussion. '
+    placement = ('Since 2026-12-21 the PDF prints no response footnotes; the responses '
+                 'are recorded only here. ')
     parts = [PREAMBLE + '# Revision response audit',
              'Reviewed on 2026-11-14. Q1–Q11 refer to Questions/Remarks; B1–B5 '
-             'refer to Bigger Picture/Finalization in the supplied letter. ' + placement +
+             'refer to Bigger Picture/Finalization in the supplied letter. R1–R5 '
+             '(added 2026-12-22) answer the regime-switching remarks of the advisor '
+             'email of 2026-11-23: the regime at $t+1$, the jump term, the likelihood '
+             'of the teaching notes, BIC and switching means, and the monthly winner. ' + placement +
              'This audit distinguishes completed work, explanations added in this '
              'revision, changes from the proposed method, and remaining work. '
              'The initial audit used saved estimates. Subsequent restricted Full BEGE '
@@ -79,7 +80,7 @@ def write_checklist():
                           for p in n['evidence']) + '.'])
     parts.extend(['\n## Maintaining these notes',
                   'Edit `responses.json`, then run `python scripts/build_report.py`. '
-                  'The builder checks each insertion point and regenerates this checklist. '
+                  'The builder regenerates this checklist. '
                   'Re-audit numerical statements when results change. The saved archived '
                   'Full BEGE candidate was evaluated with the current collector on the '
                   'current quarterly data; its parameters and diagnostics are in '

@@ -38,6 +38,6 @@ project:
         - file: BEGE_GARCH/BEGE_EGARCH/SPECIFICATION.md
         - file: BEGE_GARCH/model_selection/README.md
         - file: BEGE_GARCH/model_selection/README_monthly.md
-        - file: BEGE_GARCH/BEGE_Density/BEGE_Density.md
+        - file: ModelComparison/model_comparison.md
 site:
   template: book-theme

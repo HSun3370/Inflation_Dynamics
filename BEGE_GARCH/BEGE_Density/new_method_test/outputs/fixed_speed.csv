@@ -1,0 +1,11 @@
+experiment,case,obs,median_total_shape,exact,stabilized,exact_terminal_integral_points
+fixed_sets,"p q05, n median",215,1.76051,0.00182831,0.000379449,2
+fixed_sets,"p median, n median",215,3.14497,0.000757716,0.000615544,0
+fixed_sets,"p q95, n median",215,6.76498,0.000485647,0.000511326,0
+fixed_sets,"p median, n q05",215,2.88436,0.00051373,0.00049499,0
+fixed_sets,"p median, n q95",215,5.6472,0.000528829,0.000853772,0
+threshold,c=0.4,215,77.9574,0.000704479,0.23345,0
+threshold,c=1,215,194.893,0.00668123,0.965305,0
+threshold,c=2,215,389.787,0.00651942,0.00158017,0
+threshold,c=20,215,3897.87,0.00651116,0.000955481,0
+gigantic_rows,"ARX(2,1)|45|25",215,194.893,0.00653589,0.96982,0

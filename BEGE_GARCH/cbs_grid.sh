@@ -33,14 +33,53 @@ EOF
     if [ -n "${BEGE_MEAN_TYPES:-}" ]; then
         printf 'export BEGE_MEAN_TYPES=%q\n' "${BEGE_MEAN_TYPES}"
     fi
+    # Every job states its density. The exact density (BEGE_density_exact.py) is compiled
+    # by Numba; each job keeps its compiled cache in its own temporary folder, since
+    # hundreds of jobs share the repo.
+    printf 'export BEGE_DENSITY=%q\n' "${BEGE_DENSITY}"
+    if [ "${BEGE_DENSITY}" = "exact" ]; then
+        printf '%s\n' 'export NUMBA_CACHE_DIR="${TMPDIR:-/tmp}/bege_numba_cache_${JOB_ID:-$$}"'
+    fi
+}
+
+# BEGE likelihood density, read by BEGE_density.BEGE_log_density:
+#   exact       closed form with the certified Tricomi-U evaluator of BEGE_density_exact.py;
+#               the default and the committed results (user decision 2026-12-21);
+#   stabilized  guarded closed form of BEGE_density.py, used for the results reported
+#               before 2026-12-21 (archived in Archive/StabilizedDensity_20261221).
+# Raw output on /scratch: output_<frequency>_<vintage>_exact (exact) or
+# output_<frequency>_<vintage> (stabilized; the folders of the earlier searches).
+# Collected results: results/ and results_monthly/ (exact) or results_stabilized/ and
+# results_stabilized_monthly/ (stabilized), so the two densities never mix.
+BEGE_DENSITY="${BEGE_DENSITY:-exact}"
+
+# bege_density_tag: raw-output folder suffix of the selected density ("_exact" or "").
+bege_density_tag() {
+    case "${BEGE_DENSITY}" in
+        exact) printf '_exact\n' ;;
+        stabilized) printf '\n' ;;
+        *) printf "BEGE_DENSITY must be exact or stabilized, not '%s'.\n" "${BEGE_DENSITY}" >&2; return 1 ;;
+    esac
+}
+
+# bege_results_tag: collected-results folder suffix of the selected density ("" or "_stabilized").
+bege_results_tag() {
+    case "${BEGE_DENSITY}" in
+        exact) printf '\n' ;;
+        stabilized) printf '_stabilized\n' ;;
+        *) printf "BEGE_DENSITY must be exact or stabilized, not '%s'.\n" "${BEGE_DENSITY}" >&2; return 1 ;;
+    esac
 }
 
 # bege_results_dir SCRIPT_DIR FREQUENCY
-# Collected BEGE results folder: results/ for quarterly, results_monthly/ for monthly.
+# Collected BEGE results folder: results/ for quarterly, results_monthly/ for monthly
+# (results_stabilized/ and results_stabilized_monthly/ when BEGE_DENSITY=stabilized).
 bege_results_dir() {
+    local tag
+    tag=$(bege_results_tag) || return 1
     case "$2" in
-        quarterly) printf '%s\n' "$1/results" ;;
-        monthly) printf '%s\n' "$1/results_monthly" ;;
+        quarterly) printf '%s\n' "$1/results${tag}" ;;
+        monthly) printf '%s\n' "$1/results${tag}_monthly" ;;
         *) printf "FREQUENCY must be quarterly or monthly, not '%s'.\n" "$2" >&2; return 1 ;;
     esac
 }

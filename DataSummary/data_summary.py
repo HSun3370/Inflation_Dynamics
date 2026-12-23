@@ -165,8 +165,6 @@ def write_report(path: Path, title: str, vintage: dict, coverage: pd.DataFrame,
                  summary: pd.DataFrame) -> None:
     with open(path, "w") as f:
         f.write(TYPST_PREAMBLE)
-        if title.lower() == "monthly":
-            f.write('```{raw:typst}\n#set text(fill: rgb("#808080"))\n#show text: set text(fill: rgb("#808080"))\n```\n\n')
         f.write(f"# Inflation Summary Statistics ({title}, Trimmed)\n\n")
         f.write(f"Data vintage {vintage['vintage']} (`{vintage['workbook']}`).\n\n")
         f.write(decision_note(vintage, title.lower()))

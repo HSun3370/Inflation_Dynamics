@@ -14,7 +14,7 @@ u_t=\sigma_t z_t,\qquad
 E_{t-1}(z_t)=0,\quad E_{t-1}(z_t^2)=1.
 $$
 
-Here $\hat{\pi}_t$ is expected inflation and $\sigma_t^2$ is the conditional variance; $\hat{\sigma}_t^2$ in the fitted equations denotes its value at the estimated parameters. Let $\delta=10^{-6}$ denote the numerical stationarity margin. The scale $\bar v$ is the mean squared residual at the initial mean estimate: OLS residuals for ARX models, $\pi_t-SPF_{t-1}$ in the time indexing used below for the Constant model, and $\pi_t$ for the Zero model.
+Here $\hat{\pi}_t$ is expected inflation and $\sigma_t^2$ is the conditional variance; $\hat{\sigma}_t^2$ in the fitted equations denotes its value at the estimated parameters. Let $\delta=10^{-6}$ denote the numerical stationarity margin. The scale $\bar v$ is the mean squared residual at the initial mean estimate: OLS residuals for ARX models, $\pi_t-SPF_{t-1}$ in the time indexing used below for the SPF forecast model, and $\pi_t$ for the Zero model.
 
 ### Mean Equations
 
@@ -26,7 +26,7 @@ $$
 
 **Constraints.** There are no mean coefficients; the volatility model describes inflation itself.
 
-**Constant (professional-forecast benchmark).**
+**SPF forecast (professional-forecast benchmark).**
 
 $$
 \hat{\pi}_{t+1}=SPF_t.

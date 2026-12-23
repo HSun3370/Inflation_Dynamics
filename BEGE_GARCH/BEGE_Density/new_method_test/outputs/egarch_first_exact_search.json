@@ -1,0 +1,20 @@
+{
+  "quarterly": {
+    "draws": 2800,
+    "draws_at_log_shape_cap": 908,
+    "max_loglik": 7717519360.0,
+    "min_loglik_of_cap_draws": -11576279040.0,
+    "min_path_max_cond_var_of_cap_draws": 518470552853.99286,
+    "best_per_mean_at_cap": 7,
+    "means": 7
+  },
+  "monthly": {
+    "draws": 2800,
+    "draws_at_log_shape_cap": 1312,
+    "max_loglik": 23219666944.0,
+    "min_loglik_of_cap_draws": -40634417152.0,
+    "min_path_max_cond_var_of_cap_draws": 518470552853.989,
+    "best_per_mean_at_cap": 7,
+    "means": 7
+  }
+}

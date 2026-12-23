@@ -4,10 +4,22 @@
 Run: python3 scripts/build_report.py
 Requires the MyST and Typst CLIs on PATH. Estimation is never run.
 
+The BEGE results come from the searches run with the exact BEGE density (the default since
+2026-12-21, user decision); the report built from the earlier stabilized-density results is
+archived in Archive/StabilizedDensity_20261221.
+
 The PDF is self-contained: it holds the data, specifications, methods, estimation
-results, and appendices (Appendix A: GARCH-family results for every model combination;
-Appendix B: the BEGE density evaluation). It links to no repository files. Source
-documentation and generated estimation reports remain unchanged.
+results, and an appendix (Appendix A: GARCH-family results for every model combination).
+The regime-switching methodology states only the general model, with the conditional
+mean of every estimated specification written out (user request 2026-12-23; the grey
+ARX(1,1) illustrations used earlier that day are removed, and the build stops if an
+illustration marker remains). It links to no repository files. Since 2026-12-21 (user
+decision) it prints no BEGE density evaluation and no advisor-response footnotes; the
+October 2025 CPI data decision is a footnote. Every model selection is reported with and
+without the SPF forecast mean (formerly "Constant"; user decision 2026-12-22). Monthly results
+are printed in black like all other text (user request 2026-12-23; they were grey before), and
+the build stops if a text colour rule remains. Source documentation and generated estimation
+reports remain unchanged.
 """
 from pathlib import Path
 from datetime import date
@@ -16,20 +28,23 @@ import os
 import re
 import shutil
 import subprocess
-from report_editorial import polish
-from report_revision_notes import add_revision_notes, write_checklist
+from report_editorial import economist_wording, polish
+from report_revision_notes import write_checklist
 from report_scope import omit_archived_table_rows, scope_report_text
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = ROOT / '_build' / 'report-source'
+PDF_NAME = 'Inflation-Dynamics.pdf'
 PREAMBLE = '```{raw:typst}\n#set page(margin: auto)\n```\n\n'
 PREAMBLE_RE = re.compile(r'```\{raw:typst\}\n#set page\(margin: auto\)\n```\n*')
-GREY = '```{raw:typst}\n#set text(fill: rgb("#808080"))\n#show text: set text(fill: rgb("#808080"))\n```\n\n'
-# Appendices follow the BEGE results. Appendix A (every GARCH-family combination) is
-# generated in the staging area; Appendix B is the BEGE density evaluation.
-DENSITY_SOURCE = 'BEGE_GARCH/BEGE_Density/BEGE_Density.md'
+# The appendix follows the BEGE results, the last article of myst.yml. Appendix A (every
+# GARCH-family combination) is generated in the staging area. The BEGE density evaluation
+# (BEGE_GARCH/BEGE_Density/BEGE_Density_Exact.md) is not part of the report.
+# The cross-class Model Comparison (with and without the SPF forecast mean) closes the main text.
+LAST_ARTICLE = 'ModelComparison/model_comparison.md'
 GARCH_APPENDIX = 'Appendix/GARCH_All_Model_Results.md'
 GARCH_ALL_RESULTS = {}  # frequency -> All Model Results table, filled while staging the GARCH reports
+RS_README = 'RegimeSwitching/README.md'
 # Appendix headings are lettered ("Appendix A", "A.1"); a set rule in an included Typst
 # file applies to that file only, so each appendix article starts with this block.
 APPENDIX_NUMBERING = (
@@ -39,6 +54,70 @@ APPENDIX_NUMBERING = (
 )
 # The BEGE-EGARCH specification is merged into the EGARCH subsection of the BEGE section.
 EGARCH_SPEC = 'BEGE_GARCH/BEGE_EGARCH/SPECIFICATION.md'
+# Reader-facing statement of the BEGE likelihood density, in place of the source notes.
+# The report states only its origin, without the evaluator's tests (user decision 2026-12-21).
+DENSITY_PARAGRAPH = (
+    'Likelihood evaluation uses the exact BEGE density, the closed-form expression in the '
+    'confluent hypergeometric function $U$. The implementation is adapted from the new exact '
+    'BEGE density evaluator. Every log likelihood, collection check, and standard error of the '
+    'BEGE results uses this density.')
+# The October 2025 CPI data decision is printed as a footnote to the monthly-inflation
+# construction rule instead of the boxed note of DataSummary/README.md.
+DATA_DECISION_LABEL = 'october-2025-cpi'
+
+
+def data_decision_footnote(text):
+    """Move the boxed data decision of DataSummary/README.md into a footnote.
+
+    The footnote keeps the decision and its formula (as inline math) and omits the
+    *Why* and *Scope* paragraphs, which stay in the canonical README.
+    """
+    box = re.search(r'\n```\{raw:typst\}\n#\[\n.*?```\{important\} Data decision: (.*?)\n(.*?)\n```\n\n'
+                    r'```\{raw:typst\}\n\]\n```\n', text, flags=re.S)
+    if box is None:
+        raise ValueError('DataSummary/README.md: data-decision box not found')
+    title, body = box[1], box[2].split('\n\n*Why:*', 1)[0]
+    # Display math becomes inline; a closing period moves outside the math.
+    body = re.sub(r'\$\$\n(.*?)\n\$\$',
+                  lambda m: '$' + m[1].strip().rstrip('.') + '$' + ('.' if m[1].strip().endswith('.') else ''),
+                  body, flags=re.S)
+    body = re.sub(r'\s+', ' ', body.replace('**', '')).strip()
+    note = f'[^{DATA_DECISION_LABEL}]: Data decision: {title[0].lower() + title[1:]}. {body}'
+    text = text[:box.start()] + '\n' + text[box.end():]
+    rule = '- **Monthly inflation**: percent change of monthly CPIAUCSL.'
+    text = replace_once(text, rule + '\n', rule + f'[^{DATA_DECISION_LABEL}]\n')
+    return text.rstrip() + '\n\n' + note + '\n'
+
+
+# The coverage tables of DataSummary/README.md (written by data_summary.py between
+# "% BEGIN auto:<frequency>-coverage" markers) are folded into the figure captions.
+FIGURE_CAPTIONS = {
+    'quarterly': 'Quarterly inflation $\\pi_t$ and professional forecast $SPF_{t-1}$.',
+    'monthly': 'Monthly inflation $\\pi_t$ and professional forecast $SPF_{t-1}$.',
+}
+
+
+def coverage_in_caption(text, frequency):
+    """Move one coverage table (start, end, observation count) into its figure caption."""
+    block = re.search(rf'% BEGIN auto:{frequency}-coverage\n(.*?)% END auto:{frequency}-coverage\n', text, re.S)
+    if block is None:
+        raise ValueError(f'DataSummary/README.md: {frequency} coverage table not found')
+    cells = {}
+    for line in block[1].splitlines():
+        parts = [c.strip() for c in line.strip().strip('|').split('|')]
+        if len(parts) == 3 and parts[0] in ('Date Start', 'Date End', '#Observations'):
+            cells[parts[0]] = parts[1:]
+    if set(cells) != {'Date Start', 'Date End', '#Observations'}:
+        raise ValueError(f'DataSummary/README.md: {frequency} coverage table changed')
+    label = (lambda x: x) if frequency == 'quarterly' else (lambda x: f'{x[:4]}M{int(x[5:])}')
+    span = [f'{label(cells["Date Start"][i])}--{label(cells["Date End"][i])} '
+            f'({int(cells["#Observations"][i])} observations)' for i in range(2)]
+    text = text[:block.start()] + text[block.end():]
+    caption = FIGURE_CAPTIONS[frequency]
+    return replace_once(text, caption, caption[:-1] + f'. Inflation covers {span[0]}; the professional '
+                                                      f'forecast covers {span[1]}.')
+
+
 # Typst layout for the report: sections run on without page breaks, paragraphs are
 # compact, and tables may continue on the next page.
 LAYOUT = (
@@ -96,6 +175,13 @@ def egarch_specification():
         'This extension of Full BEGE replaces the GJR-type shape recursions with coupled '
         'EGARCH-type recursions on the log shapes. ')
     text = replace_section(text, '## Estimation Scripts', None)
+    # The variance band is stated without the comparison of the two density searches.
+    # The band paragraph (the last of the specification) is stated without its history, the
+    # decision date, or the BEGE-EGARCH search remark (user request 2026-12-21).
+    text = replace_section(text, 'As in every BEGE specification, the estimation imposes the variance band', None,
+        'As in every BEGE specification, estimation imposes the variance band: a parameter vector whose '
+        'implied conditional variance leaves $[10^{-5}V,\\ 10^{5}V]$ at any date, with $V$ the sample '
+        'variance of the residuals, receives a penalty value.\n')
     # The report keeps only the persistence restriction of Parameters and Stability.
     # The parameter-order display, the pointer to the BEGE parameter table (which
     # follows in the same section), and the shared-settings sentence are omitted.
@@ -108,6 +194,13 @@ def egarch_specification():
 
 
 def report_text(name, text):
+    if name == RS_README:
+        # The implementation notes (code, numerical checks, file layout, and the history of
+        # the estimation decisions) stay in the source document.
+        text = replace_section(text, '## Implementation Notes', None)
+        # The methodology states only the general model (user request 2026-12-23).
+        if re.search(r'illustration -->|ARX\(1,1\) illustration', text):
+            raise ValueError(f'{RS_README}: an ARX(1,1) illustration remains in the methodology')
     text = re.sub(r'<!--.*?-->', '', text, flags=re.S)
     if name == 'README.md':
         text = text.replace(
@@ -115,17 +208,21 @@ def report_text(name, text):
             'This report studies U.S. inflation dynamics through conditional mean, volatility, and regime-switching models. It presents the data, econometric specifications, estimation methods, and empirical results, with quarterly estimates as the primary focus and monthly estimates as supplementary evidence.')
         text = text.replace('This notebook is organized', 'This report is organized')
         text = replace_once(text, '\nThe following notation is used throughout:',
-            '\nAppendix A lists the log likelihood, AIC, and BIC of every GARCH-family model combination, '
-            'and Appendix B evaluates the BEGE density used in the likelihood.\n\n'
+            '\nAppendix A lists the log likelihood, AIC, and BIC of every GARCH-family model combination.\n\n'
             'The following notation is used throughout:')
     elif name == 'DataSummary/README.md':
         text = replace_section(text, '## Routine Data Update', '### Current Vintage')
         # The report states the data date once, in the Data Coverage list; vintage
         # history, reference-workbook checks and cross-vintage notes are omitted.
         text = text.replace('### Current Vintage', '## Data Coverage')
-        text = re.sub(r'^- \*\*Data vintage\*\*: .*$', f'- **Data**: up to {data_date()}.', text, count=1, flags=re.M)
+        text = re.sub(r'^- \*\*Data vintage\*\*: .*$', f'- **Data retrieved**: {data_date()}.', text, count=1, flags=re.M)
         text = re.sub(r'^- \*\*Reference check\*\*.*\n', '', text, flags=re.M)
         text = replace_section(text, '### Comparability of Committed Results', '```{figure} cpi_inflation_quarterly.png')
+        # The coverage tables are stated in the figure captions; the caption replaces the
+        # sentence on the 1947 and 1969 start dates.
+        text = coverage_in_caption(text, 'quarterly')
+        text = coverage_in_caption(text, 'monthly')
+        text = replace_once(text, 'Inflation data are available from 1947, but the professional forecast series begins in 1969.\n', '')
         text = replace_once(text, 'the value used in the current vintage is listed under [Current Vintage](#current-vintage).',
             'its value is listed under [Data Coverage](#data-coverage).')
         text = replace_once(text, 'its end date and size for the current vintage are listed under [Current Vintage](#current-vintage).',
@@ -142,15 +239,24 @@ def report_text(name, text):
         # The report's construction rules omit the inflation-shock and
         # unpublished-CPI-month items (kept in the canonical README).
         text = replace_section(text, '- **Inflation shock**', '\n\n')
-        # The report's data-decision box keeps the decision itself; its Why and
+        # The data decision is a footnote to the monthly-inflation rule; its Why and
         # Scope paragraphs stay only in the canonical DataSummary/README.md.
-        text = replace_section(text, '\n\n*Why:*', '\n```')
+        text = data_decision_footnote(text)
+        text = replace_once(text, '(not published by BLS; filled by geometric interpolation, see the data decision above)',
+                            '(not published by BLS; filled by geometric interpolation)')
+        text = replace_once(text, '(see the data decision under [Data Sources and Construction](#data-sources-and-construction))',
+                            '(see the data decision in the construction rules under [Data Sources and Construction](#data-sources-and-construction))')
         text = text.replace('Summary statistics for the trimmed effective sample are reported below (generated by `data_summary.py`).', 'Summary statistics for the effective sample are reported below.')
         text = text.replace('Summary statistics for the trimmed monthly effective sample (generated by `data_summary.py`):', 'Summary statistics for the monthly effective sample:')
         text = replace_section(text, 'The monthly counterpart to the quarterly estimation dataset', '\n\nThe monthly effective sample',
             'For an observation $\\pi_t$, the monthly sample requires both $SPF_{t-1}$ and $SPF_{t-2}$. Forecasts are available for target months starting in **1969M1**, so the effective sample begins in **1969M2** and ends in **2026M9** (**692 observations**). The quarterly professional forecast is geometrically de-compounded into a monthly rate and is constant within each target quarter.')
     elif name == 'MeanProcess/README.md':
         text = text.replace('The OLS results below are generated by `mean_process_ols.py`.\n\n', '')
+    elif name == 'MeanProcess/OLS_Results_Monthly.md':
+        # As a level-2 heading the article's heading keeps the label #ols-results-monthly that
+        # the regime-switching section links to (a level-1 heading becomes the article title
+        # without a label). main() demotes it in the export below the mean-process section.
+        text = replace_once(text, '\n# OLS Results (Monthly)\n', '\n## OLS Results (Monthly)\n')
     elif name == 'GARCH/README.md':
         text = replace_section(
             text, '## Volatility Recursion Specifications',
@@ -172,118 +278,27 @@ def report_text(name, text):
         text = text.replace('## Estimation Initialization And Collection', '## Estimation and Inference')
         text = replace_once(text, "Standard errors are robust (sandwich) and are computed only for each combination's reported estimate.",
             "Standard errors are robust (sandwich) and are computed only for each combination's reported estimate. For estimates on parameter bounds or active constraints, the usual normal approximation may fail, so these standard errors require caution.")
-    elif name == 'RegimeSwitching/README.md':
+    elif name == RS_README:
         # MyST resolves a link to another article's implicit heading only as a label link.
         text = replace_once(text, '](../MeanProcess/OLS_Results_Monthly.md#ols-results-monthly)', '](#ols-results-monthly)')
-        text = replace_section(text, 'Only Normal specifications', '## Data Frequency and Running the Search',
-            'The reported results use normal innovations.\n\n')
-        text = replace_section(text, '## Data Frequency and Running the Search', None,
-            '## Data Frequency\n\n' +
-            'The quarterly estimates reported here use the effective sample **1969Q2--2026Q3 (230 observations)**.\n\n' + GREY +
-            'The monthly estimates use **1969M2--2026M9 (692 observations)**. The specification menu, estimation procedure, and admissibility criteria are identical across frequencies.\n')
+        # The samples are stated in the section introduction, so the closing Data Frequency
+        # subsection (a near-empty page in the report) is omitted.
+        text = replace_section(text, '## Data Frequency', None, '\n')
         # The procedure is the authors' own, so the report describes it without a citation.
-        text = replace_section(text, 'The identification and likelihood-maximization procedure follows', '## Model Specification',
+        text = replace_section(text, 'The identification and likelihood-maximization procedure follows',
+            'The methodology is stated for the general model',
             'I estimate Gaussian regime-switching versions of the inflation mean processes below, with '
             'unconditional initial regime probabilities, variance-based regime labeling, multiple initial '
-            'parameter vectors, and final-solution perturbation checks.\n\n')
-        text = replace_section(text, 'At the row for $\\pi_{t+1}$, the forecast $SPF_t$ is stored in',
-            '**Estimated menu.**',
-            'All lags and forecasts are observed inputs from the common effective sample; '
-            'no additional observations are removed to construct regressors.\n\n')
-        # The menu states which parameters switch; its implementation history stays in the source notes.
-        text = replace_once(text, 'Constant fixes $\\mu_{t+1}(s)=SPF_t$ and Zero (added 2026-11-29) fixes',
-                            'Constant fixes $\\mu_{t+1}(s)=SPF_t$ and Zero fixes')
-        text = replace_once(text, '\nZero is listed last (R18 and R19), so the identifiers of the earlier\n'
-                            'specifications are unchanged.', '')
-        text = replace_once(text, 'Following the identification convention in Section 4.1.2 of Bekaert et al.,\nI label', 'I label')
-        text = replace_once(text, ' These are the\nmultiple-start and final-solution checks described in Appendix B of\nBekaert et al.', '')
-        text = replace_once(text, 'Bekaert et al. do not specify the optimizer, number or distribution of\nstarts, EM initialization, perturbation size, or numerical return tolerance.\n'
-                            'The following values document this implementation of their procedure.',
-                            'The numerical settings of the implementation are as follows.')
-        text = replace_section(text, "Following the user's decision on 2026-11-10 to use the paper's stated",
-                               'Without a variance floor, the Gaussian likelihood is unbounded')
-        text = replace_section(text, 'On 2026-11-12, I corrected the Gaussian EM mean update',
-            'After combining all search blocks for a specification')
-        text = replace_section(text, 'Without a variance floor, the Gaussian likelihood is unbounded', 'For the inflation ARX specifications',
-            'Without a variance floor, the Gaussian likelihood is unbounded: as a regime variance approaches zero, '
-            'that regime can fit a few observations exactly. Such degenerate optima arise in several switching-AR '
-            'specifications. They fail the final-solution verification because the perturbation refits do not '
-            'return to them, and an optimum whose likelihood is not reproduced by its parameters is not verified. '
-            'Specifications without a verified estimate are excluded from the results tables.\n\n')
-        text = replace_once(text, "This is an assumption of the inflation application; the paper's benchmark\nreturn equation has no AR coefficients.",
-                            'This is an assumption of the inflation application.')
+            'parameter vectors, and final-solution perturbation checks. The quarterly estimates use the '
+            'effective sample 1969Q2--2026Q3 (230 observations) and the monthly estimates 1969M2--2026M9 '
+            '(692 observations); the specification menu, estimation procedure, and admissibility criteria '
+            'are identical across frequencies.\n\n')
         if re.search(r'Bekaert|the paper', text):
             raise ValueError(f'{name}: citation of the paper remains in the report edition')
-        text = text.replace('The CSV files and generated tables use zero-based labels',
-                            'The tables use zero-based labels')
-        # Present the specification, likelihood, conditional moments (with the jump
-        # term), and smoothing consecutively in the PDF. The block-restriction table,
-        # the implementation check, the partial-switching odds, and the sample-averaged
-        # moment definitions stay in the source notes.
-        text = replace_section(text, '### Switching Selected Parameter Blocks',
-                               '### Regime Transitions')
-        text = replace_section(text, 'In implementation the likelihood is evaluated',
-                               '## Conditional Mean and Variance')
-        text = replace_section(text, '### Unconditional Moments and the Observed-Sample Distribution',
-                               '## Smoothed Regime Probabilities')
-        text = replace_section(text, 'An independent implementation of these equations',
-                               '## Identification')
-        text = text.replace('The existing implementation uses an expected-count transition update',
-                            'The expected-count transition update is used')
-        text = text.replace('### Numerical Implementation', '### Numerical Estimation Settings')
-        text = text.replace('The numerical settings of the implementation are as follows.',
-                            'The numerical estimation settings are as follows.')
-        text = text.replace('The script uses the following Gaussian mean and',
-                            'The Gaussian mean and')
-        text = text.replace('variance updates.', 'variance updates are as follows.')
-        text = text.replace('Start 1 uses the\nstatsmodels defaults:', 'The first starting vector uses')
-        text = replace_section(text, ' (raised from 50 on',
-                               ', after which BFGS')
-        text = replace_section(text, ' L-BFGS uses `pgtol=1e-7`',
-                               ' A return requires optimizer convergence,')
-        text = replace_section(text, ' Each initial start and verification',
-                               '## Parameter Validity and Collection', '\n\n')
-        # Keep the post-estimation check concise; the source notes retain
-        # the full random-start construction and numerical settings.
-        text = replace_section(text, '## Perturbation after Estimation',
-            '## Parameter Validity and Collection',
-            r'''## Perturbation after Estimation
-
-I numerically maximize the likelihood using different initial parameter
-vectors to reduce the risk of selecting a local maximum. I then check
-the stability of the final solution by randomly deviating from the
-estimates and verifying that the optimization routine returns to the
-provisional maximum.
-
-For this application, I select the highest-likelihood admissible estimate
-from 5,000 starts and perturb all free parameters in unrestricted
-optimization coordinates. For each coordinate $a_j$, draw
-
-$$
-a_j^*=\hat{a}_j+0.05\max\{1,|\hat{a}_j|\}z_j,
-\qquad z_j\stackrel{\mathrm{i.i.d.}}{\sim}N(0,1).
-$$
-
-Each batch contains 20 refits, alternating BFGS and L-BFGS, with no EM
-initialization and at most 1,500 optimizer iterations per refit.
-Every refit in the final batch must converge, pass the model checks,
-and return within $10^{-4}$ of the reference log likelihood in absolute value.
-If a higher admissible maximum is found, it becomes the new reference
-and requires a fresh batch. I allow at most three batches and exclude
-unverified estimates from the reported tables.
-
-The perturbation scale, refit counts, and return tolerance are numerical
-choices for this application. The refits are additional to the 5,000
-initial starts and assess local stability, not global maximization.
-
-''')
-        # Replace the opening validity discussion with the parameter/draw table.
-        text = replace_section(text, 'The reported estimate must have successful optimizer convergence',
-                               'For the inflation ARX specifications')
-        # The table now states the regime-specific AR restrictions explicitly.
-        text = replace_section(text, 'For the inflation ARX specifications',
-                               'The SPF loadings are excluded from the AR polynomial.')
     elif name == 'BEGE_GARCH/README.md':
+        # File names, the stabilized-density option and its folders stay in the source notes.
+        text = replace_section(text, 'Likelihood evaluation uses the exact BEGE density',
+                               '\n\n## Selection and Reporting', DENSITY_PARAGRAPH)
         text = replace_once(text, ', both from the 2026-10-20 data vintage.', '.')
         # The report states the search size without its job/draw layout.
         text = replace_section(text, 'For each BEGE specification and mean process, I randomly sample',
@@ -306,8 +321,13 @@ initial starts and assess local stability, not global maximization.
             'there; the note under its parameter table states how it is computed. Standard errors below '
             'the display precision are shown as ')
         text = replace_once(text, 'twice on the 2026-10-20 data vintage, once with', 'twice, once with')
-        text = replace_once(text, 'documented in the BEGE Density section.',
-            'documented in [Appendix B](#appendix-bege-density).')
+        # The EWMA-bound footnote and the clause it explains are omitted (user request 2026-12-21).
+        text = replace_once(text, '; no EWMA variance-path bound is imposed.[^ewma-bound]', '.')
+        text = replace_section(text, '[^ewma-bound]: ', '\n\n', '')
+        # The report states the variance band without the density comparison of the source notes.
+        text = replace_once(text, ': with the exact density, its log-shape recursion', ': its log-shape recursion')
+        text = replace_once(text, 'The band binds for no estimate of the other searches, under either density, so',
+                            'The band binds for no estimate of the other searches, so')
         # The script and file names behind the cross-specification comparison stay in the README.
         text = replace_section(text, 'The cross-specification comparison is produced by', '\n\n')
         text = text.replace('The by-mean best\nrows remain available in the CSV outputs linked from each report. ', '')
@@ -322,6 +342,10 @@ initial starts and assess local stability, not global maximization.
         for table in re.findall(r'^\| Distribution \| Family \| Order \|.*?(?=\n\n|\Z)', text, re.M | re.S):
             if len(table.splitlines()) != 2 + 9:
                 raise ValueError(f'{name}: a GARCH selection table lost rows to the four-mean report scope')
+        # The overall selection table has one row per criterion and candidate set.
+        for table in re.findall(r'^\| Criterion \| Candidate means \|.*?(?=\n\n|\Z)', text, re.M | re.S):
+            if len(table.splitlines()) != 2 + 4:
+                raise ValueError(f'{name}: the overall GARCH selection table lost rows to the report scope')
         text = re.sub(r', data vintage \d{4}-\d{2}-\d{2}\)', ')', text)
         # The table of every model combination is printed in Appendix A.
         start, end = '## All Model Results', '## Best Models by Criterion and Volatility Family'
@@ -375,7 +399,7 @@ initial starts and assess local stability, not global maximization.
         # The delta-method variance of gamma_i is standard; the report omits it (as in the GARCH section).
         text, n = re.subn(r'; its standard error uses the delta method on the same robust covariance matrix, \$[^$]+\$\.',
                           '.', text)
-        # One note per GJR-GARCH detail block (AIC, BIC, and any Constant-excluded selection).
+        # One note per GJR-GARCH detail block (AIC and BIC).
         expected = text.count('#### GJR-GARCH\n')
         if n != expected:
             raise ValueError(f'{name}: expected {expected} GJR delta-method notes, found {n}')
@@ -385,13 +409,20 @@ initial starts and assess local stability, not global maximization.
         # The report compares BEGE models by AIC and BIC (BEGE_GARCH/model_selection);
         # the per-specification likelihood-best pages are not part of it.
         raise ValueError(f'{name}: per-specification BEGE pages are not exported to the report')
-    if name == DENSITY_SOURCE:
-        text = replace_once(text, '# BEGE Density Evaluation',
-                            APPENDIX_NUMBERING + '(appendix-bege-density)=\n# BEGE Density Evaluation')
+    if re.fullmatch(r'BEGE_GARCH/model_selection/README(_monthly)?\.md', name):
+        # The density is stated once, in the BEGE section.
+        text = replace_section(text, 'Density: every likelihood, collection check and standard error below',
+                               'Each BEGE specification is estimated with each of')
     if name in ('RegimeSwitching/results/regime_switching_best_model.md',
                 'RegimeSwitching/results_monthly/regime_switching_best_model.md'):
+        # The report prints the distribution over dates of the conditional mean, variance,
+        # skewness, and kurtosis defined in the methodology, without the sample-averaged
+        # moments (source notes only) and the empirical-CDF figure.
         text = replace_section(text, '## Unconditional and Sample-Averaged Moments',
-                               '## Switching Blocks')
+                               '## Empirical Distributions of Conditional Moments')
+        text = replace_once(text, 'The table and empirical CDFs describe', 'The table describes')
+        text = replace_section(text, 'The average conditional skewness or kurtosis generally differs',
+                               '## Conditional Variance and the Jump Term')
     text = polish(name, text)
     # Remove executable examples, retaining equations, tables, figures and colour rules.
     text = remove_code_examples(text)
@@ -411,7 +442,10 @@ initial starts and assess local stability, not global maximization.
     # page rule would start every article on a new page.
     text = PREAMBLE_RE.sub('', text)
     text = re.sub(r'\n{4,}', '\n\n\n', text).lstrip()
-    return scope_report_text(name, add_revision_notes(name, text))
+    # Advisor-response footnotes are no longer added (user decision 2026-12-21);
+    # the responses stay in RevisionResponses/README.md.
+    # Reader-facing wording for the report's audience of financial economists.
+    return economist_wording(name, scope_report_text(name, text))
 
 
 def compact_layout(typ):
@@ -458,7 +492,7 @@ def write_garch_appendix():
             '(appendix-garch-quarterly)=\n## Quarterly\n\n'
             + sample_line('quarterly') + GARCH_ALL_RESULTS['quarterly'] + '\n\n'
             '(appendix-garch-monthly)=\n## Monthly\n\n'
-            + GREY + sample_line('monthly') + GARCH_ALL_RESULTS['monthly'] + '\n')
+            + sample_line('monthly') + GARCH_ALL_RESULTS['monthly'] + '\n')
     text = scope_report_text(GARCH_APPENDIX, text)
     target = STAGE / GARCH_APPENDIX
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -472,11 +506,12 @@ def prepare():
     STAGE.mkdir(parents=True)
     config = (ROOT / 'myst.yml').read_text()
     articles = re.findall(r'^        - file: (.+?)\s*$', config, re.M)
-    if articles[-1] != DENSITY_SOURCE:
-        raise ValueError(f'The BEGE density evaluation ({DENSITY_SOURCE}) must be the last article; it is Appendix B.')
-    # Appendix A, generated below from the staged GARCH reports, precedes Appendix B.
-    config = replace_once(config, f'        - file: {DENSITY_SOURCE}\n',
-                          f'        - file: {GARCH_APPENDIX}\n        - file: {DENSITY_SOURCE}\n')
+    if articles[-1] != LAST_ARTICLE:
+        raise ValueError(f'The model comparison ({LAST_ARTICLE}) must be the last article; '
+                         'Appendix A follows it.')
+    # Appendix A, generated below from the staged GARCH reports, follows the BEGE results.
+    config = replace_once(config, f'        - file: {LAST_ARTICLE}\n',
+                          f'        - file: {LAST_ARTICLE}\n        - file: {GARCH_APPENDIX}\n')
     # The BEGE-EGARCH specification appears inside the BEGE section instead.
     config = replace_once(config, f'        - file: {EGARCH_SPEC}\n', '')
     # Export Typst source, which main() lays out before compiling the PDF.
@@ -533,8 +568,21 @@ def fix_links(typ):
 def main():
     prepare()
     subprocess.run(['myst', 'build', '--typst'], cwd=STAGE, check=True)
+    # MyST starts every article at level 1, so the monthly OLS results are demoted in the
+    # export to a subsection of the mean-process section, beside the quarterly OLS results
+    # (2026-12-23).
+    monthly_ols = '\n= OLS Results (Monthly) <ols-results-monthly>\n'
+    demoted = 0
     for part in (STAGE / 'exports').glob('*.typ'):
         text = fix_links(part.read_text())
+        if monthly_ols in text:
+            if re.search(r'^==+ ', text, flags=re.M):
+                raise ValueError(f'{part.name}: the monthly OLS article has subsections to demote')
+            text = text.replace(monthly_ols, '\n== OLS Results (Monthly) <ols-results-monthly>\n')
+            demoted += 1
+        # Monthly results are printed in black like all other text (user request 2026-12-23).
+        if re.search(r'set text\(fill:', text):
+            raise ValueError(f'{part.name}: a text colour rule remains; monthly results must be black')
         # Standalone bold instructions and table captions should introduce
         # content on the same page, including the filtering/smoothing steps.
         # A caption may end in a footnote (the revision responses), which stays attached.
@@ -557,9 +605,11 @@ def main():
                 '#import "@preview/tablex:0.0.9": tablex, cellx, hlinex, vlinex',
                 (ROOT / 'scripts' / 'report_tables.typ').read_text())
         part.write_text(text)
+    if demoted != 1:
+        raise ValueError(f'Monthly OLS heading found in {demoted} export parts, expected 1')
     typ = STAGE / 'exports' / 'Inflation-Dynamics.typ'
     typ.write_text(compact_layout(typ.read_text()))
-    pdf = STAGE / 'Inflation-Dynamics.pdf'
+    pdf = STAGE / PDF_NAME
     subprocess.run(['typst', 'compile', str(typ), str(pdf)], cwd=STAGE, check=True)
     if not pdf.is_file() or pdf.stat().st_size == 0:
         raise RuntimeError('PDF compilation failed; the previous report was preserved.')

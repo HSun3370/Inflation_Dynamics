@@ -58,7 +58,7 @@ failure.
 ARX estimates. The $p$ negative-shock coefficient is approximately zero in
 ARX(1,1) and ARX(2,2), and 0.0019 in ARX(2,1); the corresponding positive
 coefficients are 0.1052, 0.0908, and 0.1507. Both $n$ loadings are positive
-in all three. The anchored Constant model does not share this pattern, so
+in all three. The SPF forecast mean model does not share this pattern, so
 the conclusion is specific to the ARX fits.
 
 ## Direct likelihood check without re-estimation

@@ -4,7 +4,7 @@
 
 # Constant BEGE Best Model Summary
 
-Generated: `2026-11-29T15:47:45`
+Generated: `2026-12-21T19:16:39`
 Total estimations: `2800`
 Successful estimations: `2800`
 Eligible estimations for best-model selection: `2800`
@@ -29,32 +29,32 @@ Best admissible estimate ranked by log likelihood across mean processes.
 
 | Mean | Seed | Draw | LogLik | AIC | BIC | N | Sample |
 |---|---:|---:|---:|---:|---:|---:|---|
-| ARX(2,2) | 1 | 27 | -188.2489 | 394.4978 | 425.4405 | 230 | 1969Q2--2026Q3 |
+| ARX(2,2) | 7 | 21 | -188.2489 | 394.4978 | 425.4405 | 230 | 1969Q2--2026Q3 |
 
 Empirical path quantiles:
 
 | Series | 5% | Median | 95% |
 |---|---:|---:|---:|
 | $p_t$ | 2.9686 | 2.9686 | 2.9686 |
-| $n_t$ | 0.2219 | 0.2219 | 0.2219 |
+| $n_t$ | 0.2218 | 0.2218 | 0.2218 |
 | $\sigma_t^2$ | 0.3860 | 0.3860 | 0.3860 |
 | $\kappa_{3,t}$ | -0.2714 | -0.2714 | -0.2714 |
-| $\kappa_{4,t}$ | 1.1095 | 1.1095 | 1.1095 |
+| $\kappa_{4,t}$ | 1.1094 | 1.1094 | 1.1094 |
 
 Mean process:
 
 $$
-\pi_{t+1} = -0.0196 + 0.2762\,\pi_t + 0.1961\,\pi_{t-1} + 0.5339\,SPF_t + 0.1173\,SPF_{t-1} + u_{t+1}
+\pi_{t+1} = -0.0196 + 0.2762\,\pi_t + 0.1961\,\pi_{t-1} + 0.5338\,SPF_t + 0.1173\,SPF_{t-1} + u_{t+1}
 $$
 
 BEGE volatility process:
 
 $$
 \begin{aligned}
-u_t &= 0.2532\,\omega_{p,t} - 0.9393\,\omega_{n,t},\\
+u_t &= 0.2532\,\omega_{p,t} - 0.9394\,\omega_{n,t},\\
 \omega_{p,t} &\sim \tilde{\Gamma}(\bar{p},1),\qquad \omega_{n,t}\sim \tilde{\Gamma}(\bar{n},1),\\
-\bar{p} &= 2.9686,\qquad \bar{n} = 0.2219,\\
-\operatorname{Var}_t(u_t) &= (0.2532)^2\,2.9686 + (0.9393)^2\,0.2219.
+\bar{p} &= 2.9686,\qquad \bar{n} = 0.2218,\\
+\operatorname{Var}_t(u_t) &= (0.2532)^2\,2.9686 + (0.9394)^2\,0.2218.
 \end{aligned}
 $$
 
@@ -62,12 +62,12 @@ Parameter table:
 
 | Parameter | Estimate | Std. Error |
 |---|---:|---:|
-| $c$ | -0.0196 | 0.1149 |
-| $\rho_1$ | 0.2762 | 0.0729 |
+| $c$ | -0.0196 | 0.1140 |
+| $\rho_1$ | 0.2762 | 0.0730 |
 | $\rho_2$ | 0.1961 | 0.0873 |
-| $\phi_1$ | 0.5339 | 0.2845 |
-| $\phi_2$ | 0.1173 | 0.3180 |
-| $\bar{p}$ | 2.9686 | 0.9745 |
-| $\bar{n}$ | 0.2219 | 0.1434 |
-| $\sigma_p$ | 0.2532 | 0.0580 |
-| $\sigma_n$ | 0.9393 | 0.4453 |
+| $\phi_1$ | 0.5338 | 0.2889 |
+| $\phi_2$ | 0.1173 | 0.3186 |
+| $\bar{p}$ | 2.9686 | 0.7406 |
+| $\bar{n}$ | 0.2218 | 0.1443 |
+| $\sigma_p$ | 0.2532 | 0.0456 |
+| $\sigma_n$ | 0.9394 | 0.4504 |

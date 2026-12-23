@@ -61,10 +61,14 @@ def jump_decomposition(result, inflation_offset=0.0):
     """Split the predictive variance into innovation variances and the jump term.
 
     Rows are observation dates of pi_{t+1}; columns of `means` are the regimes
-    s of S_{t+1}. Given I_t the weights are the ex-ante probabilities
-    P_{t+1|t}(j). Given the current regime S_t=i they are the transition row p_ij:
-        e_{i,t}     = sum_j p_ij mu_{t+1}(j)
-        Omega_{i,t} = sum_j p_ij sigma(j)^2 + sum_j p_ij (mu_{t+1}(j) - e_{i,t})^2.
+    s of S_{t+1} (internal index r is regime r+1 of the report). Given F_t the
+    weights are the ex-ante probabilities P^j_{t+1|t}. Given the current regime
+    S_t=i they are the transition row p_ij, and the README's moments are
+        E[pi_{t+1} | S_t=i, F_t]   = sum_j p_ij mu_{j,t+1}             (column e_i)
+        Var[pi_{t+1} | S_t=i, F_t] = sum_j p_ij sigma_j^2
+                                     + sum_j p_ij (mu_{j,t+1} - E[pi_{t+1} | S_t=i, F_t])^2
+                                                                        (column omega_i).
+    They are used to check the law of total variance and are not reported.
     """
     model = result.model
     params = np.asarray(result.params, float)
@@ -116,35 +120,22 @@ def stationary_probabilities(p):
 def build_jump_section(result, data, out_dir, anchored=False):
     """Best-model section: the conditional variance and its jump term."""
     out_dir = Path(out_dir)
-    path, current_innovation = jump_decomposition(result, data.SPF.to_numpy() if anchored else 0.0)
+    path, _ = jump_decomposition(result, data.SPF.to_numpy() if anchored else 0.0)
     path.index = data.index
     path.index.name = 'period'
-    path.to_csv(out_dir/'best_model_variance_decomposition.csv')
-    k = len(current_innovation)
+    # Only the decomposition given F_t is saved and reported; the moments given the
+    # current regime are used only to check the law of total variance.
+    path[['variance', 'innovation_variances', 'jump_term']].to_csv(
+        out_dir/'best_model_variance_decomposition.csv')
 
     def stats(x):
         return [x.mean(), x.quantile(.05), x.quantile(.5), x.quantile(.95)]
 
-    rows = [('$\\operatorname{Var}(\\pi_{t+1}\\mid I_t)$', path.variance),
-            ('Innovation variances $\\sum_jP_{t+1\\mid t}(j)\\,\\sigma(j)^2$', path.innovation_variances),
-            ('Jump term $\\sum_jP_{t+1\\mid t}(j)\\,[\\mu_{t+1}(j)-\\hat{\\pi}_{t+1}]^2$', path.jump_term)]
+    rows = [('$\\operatorname{Var}(\\pi_{t+1}\\mid\\mathcal{F}_t)$', path.variance),
+            ('Innovation variances $\\sum_jP^j_{t+1\\mid t}\\,\\sigma_j^2$', path.innovation_variances),
+            ('Jump term $\\sum_jP^j_{t+1\\mid t}\\,[\\mu_{j,t+1}-\\hat{\\pi}_{t+1}]^2$', path.jump_term)]
     split = pd.DataFrame([[label, *map(fmt, stats(x))] for label, x in rows],
                          columns=['Component', 'Average', '5%', 'Median', '95%'])
-    current = pd.DataFrame([dict(
-        regime=i,
-        average_e=path[f'e_{i}'].mean(),
-        average_omega=path[f'omega_{i}'].mean(),
-        innovation_variances=current_innovation[i],
-        average_jump_term=path[f'jump_term_given_S_t_{i}'].mean(),
-        q95_jump_term=path[f'jump_term_given_S_t_{i}'].quantile(.95)) for i in range(k)])
-    current.to_csv(out_dir/'best_model_current_regime_moments.csv', index=False)
-    current_display = pd.DataFrame({
-        'Current regime $S_t=i$': [f'${i}$' for i in range(k)],
-        'Average $e_{i,t}$': current.average_e.map(fmt),
-        'Average $\\Omega_{i,t}$': current.average_omega.map(fmt),
-        'Innovation variances $\\sum_jp_{ij}\\sigma(j)^2$': current.innovation_variances.map(fmt),
-        'Jump term: average': current.average_jump_term.map(fmt),
-        'Jump term: 95%': current.q95_jump_term.map(fmt)})
     share = path.jump_term.mean()/path.variance.mean()
     if path.jump_term.max() < 1e-12:
         summary = ('The regime means are equal in this fit, so the jump term is zero at every '
@@ -156,16 +147,11 @@ def build_jump_section(result, data, out_dir, anchored=False):
                    'regime means.')
     return '\n\n'.join([
         '## Conditional Variance and the Jump Term',
-        'The variance of $\\pi_{t+1}$ given $I_t$ adds a jump term to the innovation variances, '
+        'The variance of $\\pi_{t+1}$ given $\\mathcal{F}_t$ adds a jump term to the innovation variances, '
         'because the regime $S_{t+1}$ is not known at $t$ and the regime means can differ. '
         'Statistics are over the sample dates.',
         markdown_table(split), summary,
-        'If the current regime $S_t=i$ were known at $t$, the mean and variance of $\\pi_{t+1}$ '
-        'would be $e_{i,t}=\\sum_jp_{ij}\\mu_{t+1}(j)$ and '
-        '$\\Omega_{i,t}=\\sum_jp_{ij}\\sigma(j)^2+\\sum_jp_{ij}[\\mu_{t+1}(j)-e_{i,t}]^2$, '
-        'where the second sum is the jump term from a possible switch of regime between $t$ and $t+1$.',
-        markdown_table(current_display),
-        'Mean in percentage points per period; variances in squared percentage points.',
+        'Variances are in squared percentage points.',
     ])
 
 
@@ -256,8 +242,8 @@ def build_moment_section(result, data, out_dir, anchored=False):
         'The first two rows average the fitted predictive distributions uniformly over the '
         'observed sample. They are not stationary long-run moments of inflation: the model '
         'does not specify the joint stationary law of inflation lags and SPF. '
-        'The third row is the stationary distribution of the regime shock '
-        '$\\varepsilon_{t+1}=\\sigma(S_{t+1})z_{t+1}$, weighted by the unconditional '
+        'The third row is the stationary distribution of the scaled regime shock '
+        '$\\sigma_{S_{t+1}}z_{t+1}$, weighted by the unconditional '
         'regime probabilities $\\bar P$. '
         'When means switch, this shock differs from the forecast residual '
         '$u_{t+1}=\\pi_{t+1}-\\hat{\\pi}_{t+1}$.',
